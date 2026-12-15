@@ -157,3 +157,22 @@ def test_compaction_preserves_stall_after_invalid_nan_record(tmp_path):
     before = select_stalled_domains(str(path), stall_seconds=1.0)
     _compact(str(path))
     assert select_stalled_domains(str(path), stall_seconds=1.0) == before == ["a.example"]
+
+
+def test_compaction_skips_unreadable_nested_record_and_keeps_adjacent_stalls(tmp_path):
+    path = tmp_path / "resolution.jsonl"
+    path.write_text(
+        '{"domain": "older.example", "elapsed_seconds": 3}\n'
+        + "[" * 10000
+        + "0"
+        + "]" * 10000
+        + "\n"
+    )
+    append_resolution_findings(_findings(), str(path), compact_at=3)
+
+    assert select_stalled_domains(str(path)) == ["older.example", "b.example"]
+    assert [json.loads(line)["domain"] for line in path.read_text().splitlines()] == [
+        "older.example",
+        "a.example",
+        "b.example",
+    ]

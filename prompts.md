@@ -350,6 +350,14 @@ Prompt:
 
 This storefront portion also covers the commissioned deep SEO pass, site readiness and scoped repairs. The fleet operations record holds the cross-site request and any private configuration.
 
+## v33 - 2026-12-15 - In-place repository optimization
+
+Delta: 1
+
+Run the optimizer agent on this repo
+
+Run the optimizer agent on this repo, edit it in place.
+
 ## v34 - 2026-12-15 - Local semantic indexer restore
 
 Delta: 1

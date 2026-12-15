@@ -147,3 +147,19 @@ def test_report_filename_has_no_colons_from_the_iso_timestamp(tmp_path):
     for path in (paths["json_path"], paths["markdown_path"]):
         assert ":" not in os.path.basename(path)
     assert "2026-07-13T09-00-00" in os.path.basename(paths["markdown_path"])
+
+
+def test_failure_mid_stream_keeps_original_and_removes_partial_file(tmp_path):
+    target = tmp_path / "history.jsonl"
+    target.write_text("original\n")
+    before = set(tmp_path.iterdir())
+
+    def interrupted():
+        yield "first chunk\n"
+        raise OSError("interrupted")
+
+    with pytest.raises(OSError, match="interrupted"):
+        report_storage._atomic_write_chunks(str(target), interrupted())
+
+    assert target.read_text() == "original\n"
+    assert set(tmp_path.iterdir()) == before

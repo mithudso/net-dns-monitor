@@ -113,7 +113,7 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 
 ### `netdnsmonitor/prober.py`
 
-`make_prober` returns `prober()`, which races TCP connects to the external and internal targets and resolves every domain against one shared deadline. Returns `external_reachable`, `internal_reachable`, `dns_ok` (each `None` when not probed) and per-domain `domain_results`.
+`make_prober` returns `prober()`, which races TCP connects to the external and internal targets and resolves every domain against one shared deadline. Returns `external_reachable`, `internal_reachable`, `dns_ok` (each `None` when not probed) and per-domain `domain_results`. A lookup that starts and times out counts as failed. A name that never starts is omitted so the learner keeps it. When the deadline prevents a conclusion, `deadline_skipped` names the affected fields and their values stay `None`.
 
 - **Used by:** `app` (`make_prober`); `cli` (`make_prober`).
 - **Imports:** package: none; stdlib with effects: `socket`, `threading`.
@@ -176,10 +176,10 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 
 ### `netdnsmonitor/resolution_prober.py`
 
-`resolve_domains_parallel` resolves a batch of domains in a thread pool under one batch deadline and returns per-domain findings with elapsed time.
+`resolve_domains_parallel` resolves a batch of domains in a thread pool under one batch deadline and returns per-domain findings with elapsed time. Each worker pulls the next name only while time remains. Results stay in input order, including abandoned entries for late and unstarted lookups.
 
 - **Used by:** `app` (`resolve_domains_parallel`).
-- **Imports:** package: none; stdlib with effects: `concurrent`, `socket`.
+- **Imports:** package: none; stdlib with effects: `concurrent`, `socket`, `threading`.
 - **Side effects:** `getaddrinfo` through `resolve_fn` (default `default_resolve`, which applies no per-lookup timeout). Thread pool.
 - **Tests:** `tests/test_resolution_prober.py`.
 
@@ -188,8 +188,8 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 `append_resolution_findings` appends one JSONL line per finding, all with one `checked_at`.
 
 - **Used by:** `app` (`append_resolution_findings`).
-- **Imports:** package: none.
-- **Side effects:** File append and, above 50,000 lines, per-domain compaction retaining maximum finite elapsed time and newest completed lookup. No seam; tests pass a path.
+- **Imports:** package: `report_storage`, `stall_log`.
+- **Side effects:** File append and, above 50,000 lines, atomic compaction retaining the slowest completed lookup and newest completed timestamp per domain. The reader and writer skip malformed lines using the same parser. No seam; tests pass a path.
 - **Tests:** `tests/test_resolution_log.py`.
 
 ### `netdnsmonitor/stall_log.py`

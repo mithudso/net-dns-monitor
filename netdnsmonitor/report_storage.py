@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import tempfile
+from collections.abc import Iterable
 
 from netdnsmonitor.report import render_markdown
 
@@ -31,7 +32,12 @@ def save_report(report: dict, directory: str) -> dict:
 
 
 def _atomic_write(path: str, text: str) -> None:
-    """Write UTF-8 text so the target only ever holds complete content.
+    """Write UTF-8 text so the target only ever holds complete content."""
+    _atomic_write_chunks(path, (text,))
+
+
+def _atomic_write_chunks(path: str, chunks: Iterable[str]) -> None:
+    """Stream UTF-8 chunks into a temporary file and publish only after the last one.
 
     Encode UTF-8 explicitly. Launched from launchd (no `LANG` set) the process
     locale encoding is ASCII, so a default `open(..., "w")` raises
@@ -62,7 +68,7 @@ def _atomic_write(path: str, text: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=directory, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
+            f.writelines(chunks)
         os.replace(tmp, path)
     except BaseException:
         # suppress(OSError), because the cleanup must not replace the exception

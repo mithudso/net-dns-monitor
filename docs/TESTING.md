@@ -1,6 +1,6 @@
 # Testing
 
-3210 tests, offline, in tens of seconds. `pytest.ini` sets
+3222 tests, offline, in tens of seconds. `pytest.ini` sets
 `testpaths = tests`, so a bare `python3 -m pytest` from the repo root is the whole
 suite.
 
@@ -24,8 +24,7 @@ from a reviewed local checkout into the test environment to run the comparison.
 
 ## CI gates
 
-`.github/workflows/ci.yml` runs on every push and pull request, in two jobs, both
-on Python 3.13:
+`.github/workflows/ci.yml` runs three jobs on every push and pull request. The Python jobs use 3.13 and the storefront uses Node.js 24.
 
 | Job | Runner | Gate |
 |---|---|---|
@@ -33,6 +32,7 @@ on Python 3.13:
 | `lint` | `ubuntu-latest` | `ruff format --check .` |
 | `test` | `macos-latest` | `python -m pytest -q`, after `pip install -r requirements-dev.txt -c constraints.txt` |
 | `test` | `macos-latest` | `python scripts/check_docs.py --collect-tests`: retrieval paths, dossier parity, and published test counts |
+| `storefront` | `ubuntu-latest` | Node.js tests for checkout, downloads and public pages |
 
 The test job needs macOS because the suite imports AppKit and builds real
 windows and images. The lint job installs only the `ruff` version pinned in

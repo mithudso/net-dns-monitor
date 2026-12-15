@@ -49,38 +49,54 @@ def default_resolve(domain: str, timeout: float) -> bool:
 
 
 def resolve_all(
-    domains: list[str], timeout: float, resolve_fn: ResolveFn = default_resolve
+    domains: list[str],
+    timeout: float,
+    resolve_fn: ResolveFn = default_resolve,
+    *,
+    deadline: float | None = None,
 ) -> dict:
     """Resolve every domain against ONE shared deadline, not one deadline each.
 
     Sequential lookups would make the block additive: with the auto-learned
     list capped at 20 names plus a control domain, a resolver outage would
-    freeze the rumps main thread for 21 x timeout instead of timeout. A domain
-    whose worker has not answered by the deadline counts as failed.
+    freeze the rumps main thread for 21 x timeout instead of timeout. Started
+    lookups that time out count as failures. Omit names we never tried, so a
+    delayed worker cannot cause the learner to prune an untested domain.
     """
     if not domains:
         return {}
+    # Starting the workers consumes the same budget as waiting for them.
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     results: dict[str, bool] = {}
     errors: list[Exception] = []
     lock = threading.Lock()
     workers = []
-    for domain in domains:
 
-        def lookup(domain=domain) -> None:
-            try:
-                result = bool(resolve_fn(domain, timeout))
-            except Exception as exc:  # noqa: BLE001 - propagate on the caller thread
-                with lock:
-                    errors.append(exc)
-            else:
+    def lookup(domain: str) -> None:
+        with lock:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            results[domain] = False
+        try:
+            result = bool(resolve_fn(domain, remaining))
+        except Exception as exc:  # noqa: BLE001 - propagate on the caller thread
+            with lock:
+                errors.append(exc)
+        else:
+            # A late worker can finish before the caller gets scheduled again.
+            if time.monotonic() <= deadline:
                 with lock:
                     results[domain] = result
 
-        worker = threading.Thread(target=lookup, daemon=True)
+    for domain in domains:
+        if time.monotonic() >= deadline:
+            break
+        worker = threading.Thread(target=lookup, args=(domain,), daemon=True)
         workers.append(worker)
         worker.start()
 
-    deadline = time.monotonic() + timeout
     for worker in workers:
         worker.join(max(0.0, deadline - time.monotonic()))
     with lock:
@@ -88,7 +104,7 @@ def resolve_all(
         # The app's tick guard records the failure without classifying it.
         if errors:
             raise errors[0]
-        return {domain: results.get(domain, False) for domain in domains}
+        return {domain: results[domain] for domain in domains if domain in results}
 
 
 class _ConnectRace:
@@ -101,20 +117,31 @@ class _ConnectRace:
     running after `result()` gives up exits on its own shortly after.
     """
 
-    def __init__(self, targets: list[tuple[str, int]], timeout: float, connect_fn: ConnectFn):
+    def __init__(self, targets: list[tuple[str, int]], deadline: float, connect_fn: ConnectFn):
+        self._deadline = deadline
         self._cond = threading.Condition()
         self._pending = len(targets)
+        self._unstarted = len(targets)
         self._answered = False
         self._error: Optional[BaseException] = None
         for host, port in targets:
+            if time.monotonic() >= deadline:
+                break
             threading.Thread(
-                target=self._attempt, args=(connect_fn, host, port, timeout), daemon=True
+                target=self._attempt, args=(connect_fn, host, port), daemon=True
             ).start()
 
-    def _attempt(self, connect_fn: ConnectFn, host: str, port: int, timeout: float) -> None:
+    def _attempt(self, connect_fn: ConnectFn, host: str, port: int) -> None:
+        with self._cond:
+            remaining = self._deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            self._unstarted -= 1
         answered, error = False, None
         try:
-            answered = bool(connect_fn(host, port, timeout))
+            answered = (
+                bool(connect_fn(host, port, remaining)) and time.monotonic() <= self._deadline
+            )
         except Exception as exc:  # noqa: BLE001 - carried to the caller's thread by result()
             error = exc
         with self._cond:
@@ -124,10 +151,10 @@ class _ConnectRace:
                 self._error = error
             self._cond.notify_all()
 
-    def result(self, deadline: float) -> bool:
+    def result(self) -> bool | None:
         with self._cond:
             while not self._answered and self._pending:
-                remaining = deadline - time.monotonic()
+                remaining = self._deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 self._cond.wait(remaining)
@@ -138,7 +165,9 @@ class _ConnectRace:
             # diagnosis. Re-raised here, it reaches the tick guard instead.
             if self._error is not None:
                 raise self._error
-            return False
+            # A single success proves reachability, but a negative conclusion
+            # needs an attempt on every configured target.
+            return None if self._unstarted else False
 
 
 def make_prober(
@@ -160,25 +189,45 @@ def make_prober(
         raise ValueError("timeout must be > 0")
 
     def prober() -> dict:
-        domain_list = list(domains() if callable(domains) else domains)
+        domain_list = list(dict.fromkeys(domains() if callable(domains) else domains))
         # The connects run while resolve_all blocks below, and both are held
         # to the same deadline, so the probe costs about one timeout in total
         # rather than one per phase.
         deadline = time.monotonic() + timeout
-        external = _ConnectRace(external_targets, timeout, connect_fn) if external_targets else None
-        internal = _ConnectRace(internal_targets, timeout, connect_fn) if internal_targets else None
+        external = (
+            _ConnectRace(external_targets, deadline, connect_fn) if external_targets else None
+        )
+        internal = (
+            _ConnectRace(internal_targets, deadline, connect_fn) if internal_targets else None
+        )
         # Per-domain results, not just the aggregate: whoever prunes a dead
         # learned domain needs to know *which* name failed while others
         # resolved (see domain_learner.prune_dead_domains).
-        domain_results = resolve_all(domain_list, timeout, resolve_fn)
-        external_reachable: Optional[bool] = external.result(deadline) if external else None
-        internal_reachable: Optional[bool] = internal.result(deadline) if internal else None
+        domain_results = resolve_all(domain_list, timeout, resolve_fn, deadline=deadline)
+        external_reachable: Optional[bool] = external.result() if external else None
+        internal_reachable: Optional[bool] = internal.result() if internal else None
         dns_ok: Optional[bool] = all(domain_results.values()) if domain_results else None
-        return {
+        if dns_ok and len(domain_results) < len(domain_list):
+            dns_ok = None
+        probe = {
             "external_reachable": external_reachable,
             "internal_reachable": internal_reachable,
             "dns_ok": dns_ok,
             "domain_results": domain_results,
         }
+        # Distinguish partial coverage from an empty configuration when a
+        # manual diagnosis explains why it could not classify the network.
+        skipped = [
+            field
+            for field, configured in (
+                ("external_reachable", external_targets),
+                ("internal_reachable", internal_targets),
+                ("dns_ok", domain_list),
+            )
+            if configured and probe[field] is None
+        ]
+        if skipped:
+            probe["deadline_skipped"] = skipped
+        return probe
 
     return prober

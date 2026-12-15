@@ -1,8 +1,11 @@
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
-from netdnsmonitor.prober import make_prober
+from netdnsmonitor import prober as probe_module
+from netdnsmonitor.prober import make_prober, resolve_all
 
 
 def test_external_reachable_true_if_any_external_target_connects():
@@ -261,8 +264,6 @@ def test_a_connect_fn_that_raises_is_not_reported_as_unreachable():
 
 
 def test_resolution_worker_error_is_not_a_dns_failure():
-    from netdnsmonitor.prober import resolve_all
-
     def bad_lookup(domain, timeout):
         raise UnicodeError("invalid DNS label")
 
@@ -320,3 +321,124 @@ def test_a_timed_out_connection_is_still_unreachable(monkeypatch):
 
     monkeypatch.setattr(socket, "create_connection", timeout)
     assert prober.default_connect("192.168.1.1", 53, 1.0) is False
+
+
+def test_resolution_deadline_includes_worker_startup(monkeypatch):
+    now = 10.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def late(domain, timeout):
+        nonlocal now
+        now += 2.0
+        return True
+
+    assert resolve_all(["late.example"], 1.0, late) == {"late.example": False}
+
+
+@pytest.fixture
+def inline_workers(monkeypatch):
+    # Run workers inline so the TCP answer arrives before DNS starts, even
+    # when the machine running the test has plenty of idle cores.
+    def inline(*, target, args=(), daemon):
+        return SimpleNamespace(start=lambda: target(*args), join=lambda seconds: None)
+
+    monkeypatch.setattr(
+        probe_module,
+        "threading",
+        SimpleNamespace(Thread=inline, Lock=threading.Lock, Condition=threading.Condition),
+    )
+
+
+def test_connect_and_dns_cannot_extend_the_tick_budget(monkeypatch, inline_workers):
+    now = 10.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+    attempts = []
+
+    def connect(host, port, timeout):
+        nonlocal now
+        attempts.append(host)
+        now += 0.75
+        return True
+
+    def resolve(domain, timeout):
+        nonlocal now
+        attempts.append(domain)
+        now += 0.5
+        return True
+
+    probe = make_prober(
+        [("192.0.2.1", 443)], [], ["late.example", "queued.example"], 1.0, connect, resolve
+    )
+    result = probe()
+    assert result["external_reachable"] is True
+    assert result["internal_reachable"] is None
+    assert result["domain_results"] == {"late.example": False}
+    assert result["dns_ok"] is False
+    assert attempts == ["192.0.2.1", "late.example"]
+
+
+def test_late_tcp_success_cannot_mark_the_network_reachable(monkeypatch):
+    now = 10.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def late(host, port, timeout):
+        nonlocal now
+        now += 2.0
+        return True
+
+    result = make_prober([("192.0.2.1", 443)], [], [], 1.0, late)()
+    assert result["external_reachable"] is False
+    assert result["dns_ok"] is None
+
+
+def test_skipped_lookup_is_not_evidence_against_a_learned_name(monkeypatch, inline_workers):
+    now = 10.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def resolve(domain, timeout):
+        nonlocal now
+        now += 1.0
+        return True
+
+    result = make_prober([], [], ["anchor.example", "learned.example"], 1.0, resolve_fn=resolve)()
+    assert result["domain_results"] == {"anchor.example": True}
+    assert result["dns_ok"] is None
+    assert result["deadline_skipped"] == ["dns_ok"]
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_unstarted_targets_cannot_establish_failure(monkeypatch, inline_workers, answer):
+    now = 10.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def connect(host, port, timeout):
+        nonlocal now
+        now += 1.0
+        return answer
+
+    result = make_prober(
+        [("192.0.2.1", 443), ("192.0.2.2", 443)],
+        [("192.0.2.3", 443)],
+        ["anchor.example"],
+        1.0,
+        connect,
+        lambda *_: pytest.fail("DNS should not start after the deadline"),
+    )()
+    assert result["external_reachable"] is (True if answer else None)
+    assert result["internal_reachable"] is None
+    assert result["domain_results"] == {}
+    assert result["dns_ok"] is None
+    assert "dns_ok" in result["deadline_skipped"]
+
+
+def test_duplicate_domains_share_one_lookup_and_do_not_look_incomplete():
+    attempted = []
+
+    def resolve(domain, timeout):
+        attempted.append(domain)
+        return True
+
+    result = make_prober([], [], ["a.example", "a.example"], resolve_fn=resolve)()
+    assert attempted == ["a.example"]
+    assert result["dns_ok"] is True
+    assert "deadline_skipped" not in result
