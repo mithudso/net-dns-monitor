@@ -79,9 +79,109 @@ default calls remain anchored to this checkout. Root-specific source keys,
 locks and collection selection must stay aligned. Synthetic tests use fake
 collections and embedding factories; they do not validate a live index.
 
-## Proposed workspace search
+## DevSearch workspace pilot
 
-This is a design for a separate, opt-in developer service. The existing
+DevSearch is a separate optional developer tool. It runs as a per-user
+LaunchAgent on macOS. It leaves the checkout watcher, Ollama and other
+indexing services alone. No search package is imported by the DNS app.
+
+### Installation and rollback
+
+Run the DevSearch installer with Python 3.13 and uv available. It requires
+an explicit absolute workspace root and one smaller canary directory. Use
+the absolute checkout location in the commands below. These are examples
+for a developer whose account is named alex.
+
+```sh
+python3 /Users/alex/dev/net-dns-monitor/scripts/devsearch/install.py --root /Users/alex/dev --canary /Users/alex/dev/net-dns-monitor --dry-run
+python3 /Users/alex/dev/net-dns-monitor/scripts/devsearch/install.py --root /Users/alex/dev --canary /Users/alex/dev/net-dns-monitor
+/Users/alex/.local/bin/devsearch status --json
+```
+
+The live command installs an isolated release and retrieves the pinned
+Jina v2 Base Code quantized ONNX weights and tokenizer. Check the model
+license and allow space for the release and catalog. The installer verifies
+both asset digests, compares installed and source code fingerprints and
+waits for a fresh heartbeat. Private data stays under the user's account.
+The query interface uses an owner-only Unix socket. No model server or
+remote embedding endpoint is needed. The encoder runs on CPU and unloads
+after 90 idle seconds.
+
+https://huggingface.co/jinaai/jina-embeddings-v2-base-code
+
+```sh
+/Users/alex/.local/bin/devsearch search "where does a repair get verified?" --scope /Users/alex/dev/net-dns-monitor
+/Users/alex/.local/bin/devsearch search flush_dns_cache --mode symbol
+/Users/alex/.local/bin/devsearch search "log evidence" --mode exact --json
+/Users/alex/.local/bin/devsearch search watch --mode name
+/Users/alex/.local/bin/devsearch palette
+/Users/alex/.local/bin/devsearch pause
+/Users/alex/.local/bin/devsearch resume
+python3 /Users/alex/dev/net-dns-monitor/scripts/devsearch/install.py --uninstall
+```
+
+The palette supports Return to search, arrow navigation, Command-O for a
+verified preview, Command-L for the location, Command-F for focus, Command
+plus or minus for text size, and Escape to dismiss results. Without a scope
+the local client searches all indexed projects. A filename query is a
+basename prefix. Exact search verifies literal matches and bounds fallback
+scanning to 8 MiB or 250 ms. Narrow the scope when it reports partial results.
+
+MCP access is opt-in. Configure a trusted local client to launch the following
+command over stdio only for a directory approved for that client. The sole
+tool, search_workspace, cannot widen its scope. A model client can forward
+returned data off-device. Never grant a remote client a private tree.
+Path and content screening are heuristics and cannot recognize every secret.
+
+```sh
+/Users/alex/.local/bin/devsearch mcp --scope /Users/alex/dev/net-dns-monitor/netdnsmonitor
+```
+
+A manual pause persists across login. Existing lexical search remains
+available. Uninstall removes the managed command and job while retaining the
+private catalog, model and versioned releases. Keep the old checkout reader
+available during the pilot. A new root or model requires a separate catalog.
+Never edit the model identity in a populated database.
+
+### What this version indexes
+
+* The initial walk publishes paths and screened UTF-8 text across the
+  workspace. Semantic jobs are confined to the selected canary. Common
+  generated trees, ignored paths, unsupported formats, binaries, files over
+  1 MiB and empty files receive metadata only. Restricted paths use opaque
+  identifiers or subtree counts. Links, devices and mount boundaries are
+  excluded. Per-directory ignore rules are conservative. This is not a
+  complete implementation of global Git excludes.
+* Content is split near definitions and line endings, with overlap inside
+  long lines. The encoder covers long inputs by combining bounded token
+  windows. The index stores FTS5 postings, offsets, symbols and signed
+  768-byte embeddings. Search fuses lexical and cosine ranks. It verifies
+  the current source before exposing content. Concurrent changes can suppress
+  hits until the next pass.
+* Events trigger a durable, coalesced queue. Restart, dropped events, wake
+  and periodic reconciliation recover missed edits by walking again. The
+  first walk can take hours. An exclusive writer lock and SQLite transactions
+  protect the queue. The on-disk jobs survive restarts. A partial walk cannot
+  remove records by absence.
+* Inspect live heartbeat age, version agreement, scanning state, file states,
+  skipped directories, pending vectors, retries and pause reason. An active
+  daemon alone does not prove that a file is searchable. Timings are goals.
+  Resource controls operate between batches and are not hard kernel quotas.
+  CPU budgets are half a core during use and two while idle. The working
+  storage threshold is 24 GiB plus an 8 GiB reserve, with 96 GiB free required.
+  Memory targets are 1.5 GiB and a 2 GiB stop threshold. Bulk work yields on
+  battery, thermal pressure, memory pressure and sustained swap growth.
+* The pilot uses exact vector scans and a single catalog. Broad expansion is
+  deliberately gated. After a week, check foreground performance, projected
+  peak disk, coverage, quality and recovery. Only if they fit, the installer
+  accepts --all instead of --canary to include the rest on reconciliation.
+  There is no automatic promotion. Large-file streaming, document extraction,
+  approximate vector partitions and automatic corruption repair remain future
+  work. Do not expand when the measured footprint exceeds available space.
+
+### Design targets beyond the pilot
+
+The following design describes the intended end state. The existing
 checkout tool still has its original scope. Changing the watcher root alone
 would leave both readers pointing at the checkout database. The current five
 extensions, fixed character windows and event-only updates would also miss

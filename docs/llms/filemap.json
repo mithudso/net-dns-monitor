@@ -1400,6 +1400,150 @@
     "provenance": "[src: \"scripts/com.mitchhudson.net-dns-monitor.plist\"#L1]"
   },
   {
+    "path": "scripts/devsearch/__init__.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: git]"
+  },
+  {
+    "path": "scripts/devsearch/__main__.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/__main__.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/catalog.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/catalog.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/content.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/content.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/encoder-requirements.txt",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/encoder-requirements.txt\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/encoder.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/encoder.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/events.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/events.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/governor.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/governor.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/install.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/install.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/requirements.txt",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/requirements.txt\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/search.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/search.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/service.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/service.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/test_catalog.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/test_catalog.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/test_governor.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/test_governor.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/test_service.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/test_service.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/test_ui.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/test_ui.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/ui.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/ui.py\"#L1]"
+  },
+  {
+    "path": "scripts/devsearch/worker.py",
+    "role": "tooling",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "provenance": "[src: \"scripts/devsearch/worker.py\"#L1]"
+  },
+  {
     "path": "scripts/generate_static_dossier.py",
     "role": "tooling",
     "importance": "high",

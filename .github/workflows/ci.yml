@@ -109,6 +109,12 @@ jobs:
       - name: Documentation paths and test counts
         run: python scripts/check_docs.py --collect-tests
 
+      # Run developer tooling independently. Never download weights or access a live index.
+      - name: Offline workspace search tests
+        run: |
+          pip install -c constraints.txt "$(grep '^pathspec==' scripts/devsearch/requirements.txt)"
+          python -m pytest -q -ra scripts/devsearch
+
   storefront:
     name: storefront checkout and downloads
     runs-on: ubuntu-latest
