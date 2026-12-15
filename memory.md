@@ -583,3 +583,21 @@ After GitHub checks and merge, deploy the reviewed Worker revision with existing
 Delta: 1
 
 The public discovery release merged under PR 49 and deployed. Its first post-deploy edge sweep found that cleartext HTTP reads to the apex delivered 404 while the matching HTTPS storefront was healthy. The follow-up sends safe public GET and HEAD aliases to canonical HTTPS with the same path and query. Unsupported hosts, private order paths, and checkout writes retain their existing handling. The Worker suite passed all 5 tests. Pinned Ruff, 3,209 Python tests, the existing one skip and the documentation census passed again. Complete the checked GitHub merge, deploy the reviewed follow-up, and repeat the HTTPS, alias, order and R2 controls.
+
+## v35 - 2026-12-15 - Local semantic indexer restore
+
+Delta: 1
+
+Active task: restore the optional developer semantic indexer of `docs/MCP.md` on the owner's Mac (LaunchAgent `com.local.semantic_indexer`, `scripts/watch_and_index.py`, `.chroma_db`, Ollama `nomic-embed-text`). The owner's request names "the plugin"; it is read here as the MCP search tool of `scripts/mcp_server.py`, which is the only consumer of this index. Version numbers skip one because a concurrent session holds v33 (prompts) and v34 (memory) uncommitted in the primary checkout.
+
+Found before any change: the LaunchAgent plist and its logs were absent; `.venv` had been recreated by `uv` on 2026-11-18 15:48 from an untracked `pyproject.toml` (`mcp`, `openai-agents`), which removed `chromadb`, `fastmcp` and `watchdog`; Ollama was not listening on `127.0.0.1:11434`, with `nomic-embed-text` still present on disk; `.chroma_db` (254 MB, last written 2026-11-18) and `.semantic-index-locks` (2026-11-19) were intact. Who removed the plist is not established.
+
+Constraints: no tracked source changes; the primary checkout is held by a concurrent optimizer session, so journals are written in a private worktree; the untracked `pyproject.toml`, `main.py`, `uv.lock` and `.opencode/` are left alone; the Codex `local_chromadb` MCP entry stays `enabled = false`.
+
+Completed on the host: started Ollama.app (0.40.21, `nomic-embed-text` answered with 768 dimensions); installed `requirements-index.txt` into the primary checkout's `.venv` with `uv pip`, plus `ollama==0.6.5`, which Chroma's Ollama embedding function imports and the file did not list; dropped 1,998 stale or excluded sources from `.chroma_db` (21,469 chunks to 4,891, most from old `.claude/worktrees` copies that reconcile cannot remove) after copying the store aside; re-embedded with `--reconcile` (277 files, exit 0); ran `launchctl enable gui/501/com.local.semantic_indexer`, because launchd held the label disabled and the installer's bootstrap failed with `Bootstrap failed: 5: Input/output error`; ran `scripts/install_indexer_daemon.sh` (exit 0). Three other indexer labels of other projects are disabled the same way and were not touched.
+
+Completed in the repository: `requirements-index.txt` pins `ollama==0.6.5`; `docs/MCP.md` names the disabled-label failure, the catch-up reconcile and the reconcile limit.
+
+Verification: `launchctl print` shows the agent running, one run, no exit; `semantic_indexer.err` is empty; the index holds 4,917 chunks from 278 sources with none stale; a probe file was indexed by the watcher 2 s after creation and its chunk removed 2 s after deletion; `scripts/query_index.py` returned `service_order` sources for a service-order question; `scripts/mcp_server.py --self-test` passed with one tool; `scripts/check_docs.py` passed. Advisory recheck on 2026-12-15: Chroma 1.5.9 is still the latest release with the same four unpatched server-side advisories, FastMCP 4.1.8 is outside every listed range, watchdog has none. The pytest suite was not run locally; no Python source changed.
+
+Remaining: Ollama.app is not a login item, so after a reboot the watcher runs but every index call fails until Ollama is started. A later `uv sync` in the primary checkout would remove the index packages again, because the untracked `pyproject.toml` does not list them. The installer still fails opaquely on a disabled label, and reconcile still keeps chunks of excluded sources; neither is changed here. The MCP tool is registered in no enabled client.

@@ -10,4 +10,9 @@
 # LaunchAgent environment, open an index, or authorize an embedding run.
 chromadb==1.5.9
 fastmcp==4.1.8
+# chromadb does not depend on this, but its OllamaEmbeddingFunction imports it
+# when the collection is opened and raises ValueError (not ImportError) without
+# it, so every index, watcher and query call failed in a venv built from this
+# file alone.
+ollama==0.6.5
 watchdog==6.0.0
