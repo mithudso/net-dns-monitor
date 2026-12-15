@@ -381,3 +381,9 @@ The four numbers answer the open questions of v34: which indexer was meant, addi
 Delta: 1
 
 The app was rejected from the appstore, help me diagnose and resolve the issues that caused the rejection: [Image #1]
+
+## v37 - 2026-12-15 - Workspace search design
+
+Delta: 1
+
+Run the deep prompt optimizer on this prompt and then run it: Design an ideal useful efficient accessible functional robust semantic indexing strategy using the best model that doesn't consume all of my resources. And reliably and consistently keeps all of my files in ~/dev indexed and searchable.

@@ -668,3 +668,17 @@ passed. Pytest passed 3,221 tests with one optional launchd dependency skip.
 The review page required sign-in. No Apple account changes, reply or
 resubmission. After checking for newer messages, save the Notes and reply
 in the existing thread. Wait for Apple's response before resubmitting.
+
+## v38 - 2026-12-15 - Workspace search design
+
+Delta: 1
+
+Reviewed the checkout indexer and both readers. A wider watcher root
+would disconnect search from the updated collection. Documented a separate
+opt-in local catalog, independent lexical and vector updates, recovery,
+access controls, resource limits and pilot criteria. Kept host inventory
+and prompt review evidence private. No watcher or model changes.
+
+Local checks passed for lint, formatting, documentation and pytest
+(3,221 passed, one skipped). Remaining work after the design is a separately
+authorized pilot to measure retrieval quality, coverage and resource use.
