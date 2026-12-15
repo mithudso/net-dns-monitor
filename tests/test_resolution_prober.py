@@ -1,6 +1,7 @@
 import socket
 import threading
 import time
+from types import SimpleNamespace
 
 from netdnsmonitor import resolution_prober
 from netdnsmonitor.resolution_log import append_resolution_findings
@@ -226,3 +227,42 @@ def test_fast_batch_under_its_deadline_is_unaffected():
     )
     assert all(f["outcome"] == "completed" for f in findings)
     assert all(f["resolved"] is True for f in findings)
+
+
+def test_batch_keeps_early_results_and_stops_work_at_deadline(monkeypatch):
+    now = 10.0
+    monkeypatch.setattr(resolution_prober, "time", SimpleNamespace(monotonic=lambda: now))
+    attempted = []
+
+    def resolve(domain, timeout):
+        nonlocal now
+        attempted.append(domain)
+        now += 0.75
+        return True, None
+
+    domains = ["early.example", "late.example", "queued.example"]
+    findings = resolve_domains_parallel(
+        domains, max_workers=1, resolve_fn=resolve, deadline_seconds=1
+    )
+    assert attempted == domains[:2]
+    assert [f["domain"] for f in findings] == domains
+    assert [f["outcome"] for f in findings] == ["completed", "abandoned", "abandoned"]
+    assert [f["resolved"] for f in findings] == [True, False, False]
+
+
+def test_large_batch_submits_only_one_job_per_worker(monkeypatch):
+    submissions = []
+
+    class CountingPool(resolution_prober.ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            submissions.append(None)
+            return super().submit(*args, **kwargs)
+
+    monkeypatch.setattr(resolution_prober, "ThreadPoolExecutor", CountingPool)
+    domains = [f"{i % 10}.example" for i in range(1000)]
+    findings = resolve_domains_parallel(
+        domains, max_workers=3, resolve_fn=lambda d, t: (True, None)
+    )
+    assert [f["domain"] for f in findings] == domains
+    assert all(f["resolved"] is True for f in findings)
+    assert len(submissions) <= 3

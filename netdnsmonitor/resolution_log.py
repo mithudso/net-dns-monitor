@@ -27,7 +27,8 @@ import os
 from datetime import datetime, timezone
 from typing import Optional
 
-from netdnsmonitor.report_storage import _atomic_write
+from netdnsmonitor.report_storage import _atomic_write_chunks
+from netdnsmonitor.stall_log import _parse_line
 
 COMPACT_AT_LINES = 50_000
 
@@ -40,7 +41,7 @@ def append_resolution_findings(
 ) -> None:
     if not findings:
         return
-    checked_at = checked_at or datetime.now(timezone.utc)
+    timestamp = (checked_at or datetime.now(timezone.utc)).isoformat()
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, exist_ok=True)
@@ -60,7 +61,7 @@ def append_resolution_findings(
                 f.write(b"\n")
         for finding in findings:
             record = dict(finding)
-            record["checked_at"] = checked_at.isoformat()
+            record["checked_at"] = timestamp
             f.write((json.dumps(record) + "\n").encode("utf-8"))
 
     if _count_lines(path) > compact_at:
@@ -80,14 +81,10 @@ def _compact(path: str) -> None:
     newest_checked: dict[str, str] = {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(record, dict):
+            # Skip the same torn and over-nested records as the reader. One bad
+            # line would otherwise prevent every subsequent compaction.
+            record = _parse_line(line)
+            if record is None:
                 continue
             domain = record.get("domain")
             if not domain or not isinstance(domain, str):
@@ -103,15 +100,12 @@ def _compact(path: str) -> None:
             if current is None or _elapsed(record) > _elapsed(current):
                 kept[domain] = record
 
-    lines = []
-    for domain, record in kept.items():
-        record = dict(record)
-        if domain in newest_checked:
-            record["checked_at"] = newest_checked[domain]
-        lines.append(json.dumps(record) + "\n")
-    # Atomic on purpose: a rewrite that dies mid-way must not leave a truncated
-    # log behind, because a truncated log reads as "fewer domains ever stalled".
-    _atomic_write(path, "".join(lines))
+    for domain, timestamp in newest_checked.items():
+        kept[domain]["checked_at"] = timestamp
+
+    # Keep the atomic replacement without also materializing the entire
+    # serialized history as a list, a joined string, and a UTF-8 buffer.
+    _atomic_write_chunks(path, (json.dumps(record) + "\n" for record in kept.values()))
 
 
 def _elapsed(record: dict) -> int | float:

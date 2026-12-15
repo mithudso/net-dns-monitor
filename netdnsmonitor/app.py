@@ -2838,10 +2838,14 @@ class NetDnsMonitorApp(rumps.App):
             # UNCLASSIFIED: a load-bearing field is None, meaning not probed. Name
             # each one. "Nothing is broken" would claim a check that never ran.
             lines.append("No ladder to run: the probe could not be classified.")
-            if probe.get("external_reachable") is None:
-                lines.append("    external_reachable was not probed (external_targets is empty)")
-            if probe.get("dns_ok") is None:
-                lines.append("    dns_ok was not probed (no domain to resolve)")
+            for field, reason in (
+                ("external_reachable", "external_targets is empty"),
+                ("dns_ok", "no domain to resolve"),
+            ):
+                if field in probe.get("deadline_skipped", ()):
+                    lines.append(f"    {field} was incomplete at the probe deadline")
+                elif probe.get(field) is None:
+                    lines.append(f"    {field} was not probed ({reason})")
             return lines
         for step in steps:
             # Per step, for the reason given in _single_step. The classification

@@ -583,3 +583,36 @@ After GitHub checks and merge, deploy the reviewed Worker revision with existing
 Delta: 1
 
 The public discovery release merged under PR 49 and deployed. Its first post-deploy edge sweep found that cleartext HTTP reads to the apex delivered 404 while the matching HTTPS storefront was healthy. The follow-up sends safe public GET and HEAD aliases to canonical HTTPS with the same path and query. Unsupported hosts, private order paths, and checkout writes retain their existing handling. The Worker suite passed all 5 tests. Pinned Ruff, 3,209 Python tests, the existing one skip and the documentation census passed again. Complete the checked GitHub merge, deploy the reviewed follow-up, and repeat the HTTPS, alias, order and R2 controls.
+
+## v34 - 2026-12-15 - In-place repository optimization
+
+Delta: 2
+
+The optimizer inventoried 310 tracked files at d77fecf and focused its review
+on foreground TCP and DNS timing, background resolution, and history compaction.
+A concurrent checkout lease required a private worktree after the initial
+journal entries. The four existing untracked paths were excluded from delivery.
+
+TCP and DNS now share the deadline from before worker startup. Late successes
+cannot mark a probe healthy. Never-started names stay out of learned-domain
+pruning. The dashboard explains incomplete measurements. Batch workers pull
+names until expiry and preserve input order. Compaction streams the atomic
+replacement and skips unreadable nested records like the history reader.
+
+On Python 3.13.12 with 10 workers and 10,000 instant fake lookups, peak traced
+allocations fell from 20.3 MB to 2.3 MB. Median batch time over three runs fell
+from 39 ms to 6 ms. Compaction of 50,001 synthetic rows for 20,000 domains
+reduced peak traced allocations from 38.4 MB to 20.8 MB with byte-identical
+output. These measurements exclude live DNS latency and total process memory.
+
+Twelve regression cases brought collection to 3,222. Local checks passed with
+3,221 Python passes, one optional supervisor parity skip, five storefront
+passes, Ruff lint and formatting, and the documentation check. An independent
+loopback run verified real TCP and localhost DNS and returned both delayed
+probes within 81 ms for an 80 ms deadline. The documented Python 3.14.7 ad-hoc
+build passed imports and signature verification. Its five changed modules
+matched the source. The 3.13 packaging environment could not locate libpython.
+No installed app, GUI, live network settings or service was changed.
+
+Delivery requires the final pull request checks, squash merge and remote
+tree comparison. Synchronize the original checkout when the peer lease permits.

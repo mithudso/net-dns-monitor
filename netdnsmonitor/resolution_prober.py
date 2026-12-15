@@ -16,8 +16,8 @@ Since the input list is now "every domain that ever stalled" and only grows,
 an unbounded batch would eventually exceed the 5-minute cadence. So the batch
 takes a wall-clock `deadline_seconds`: work still outstanding when the
 deadline passes is recorded as `outcome: "abandoned"` and the batch returns.
-Not-yet-started lookups are cancelled; already-running ones are left to finish
-on their own rather than blocking the caller.
+Workers stop taking new names at the deadline. A lookup already in progress
+can finish on its own, but its late result cannot change the batch.
 
 "Not blocking the caller" is not the same as not blocking the process.
 `concurrent.futures.thread` registers a `threading._register_atexit` hook that
@@ -47,6 +47,7 @@ failed lookup would read as healthy.
 """
 
 import socket
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Callable, Optional
@@ -109,62 +110,67 @@ def resolve_domains_parallel(
         # typo would otherwise mean every cycle performs all the real lookups
         # and throws all of them away, forever.
         return [
-            {
-                "domain": domain,
-                "resolved": False,
-                "error": "non-positive deadline_seconds; no lookup attempted",
-                "elapsed_seconds": 0.0,
-                "outcome": "abandoned",
-            }
+            _abandoned(domain, "non-positive deadline_seconds; no lookup attempted", 0.0)
             for domain in domains
         ]
     resolve_fn = resolve_fn or default_resolve_with_error
 
     started = time.monotonic()
-    # `resolution_max_workers` is user-settable YAML; ThreadPoolExecutor raises
-    # on 0 or below, which the worker guard in app.py would swallow on every
-    # cycle, leaving the monitor silently dead.
-    pool = ThreadPoolExecutor(max_workers=max(1, int(max_workers)))
+    deadline = None if deadline_seconds is None else started + deadline_seconds
+    worker_count = min(len(domains), max(1, int(max_workers)))
+    # Keep only one job per worker. A future per name used to spend the batch
+    # budget just filling the queue, then start stale lookups during teardown.
+    pending = enumerate(domains)
+    results: list[dict | None] = [None] * len(domains)
+    lock = threading.Lock()
+    closed = False
+
+    def worker() -> None:
+        while True:
+            with lock:
+                if closed or (deadline is not None and time.monotonic() >= deadline):
+                    return
+                item = next(pending, None)
+            if item is None:
+                return
+            index, domain = item
+            try:
+                finding = _resolve_one(domain, timeout, resolve_fn)
+            except Exception as exc:  # noqa: BLE001 - isolate a failed pool job
+                # A pool failure is not a measured stall. Recording batch time
+                # as lookup time would put this name on the retry list forever.
+                finding = _abandoned(domain, f"resolution pool failure: {type(exc).__name__}", 0.0)
+            with lock:
+                if closed or (deadline is not None and time.monotonic() > deadline):
+                    return
+                results[index] = finding
+
+    pool = ThreadPoolExecutor(max_workers=worker_count)
     try:
-        futures = [pool.submit(_resolve_one, d, timeout, resolve_fn) for d in domains]
-
-        if deadline_seconds is None:
-            wait(futures)
-        else:
-            remaining = deadline_seconds - (time.monotonic() - started)
-            wait(futures, timeout=max(0.0, remaining))
-
-        findings = []
-        for domain, future in zip(domains, futures, strict=True):
-            findings.append(_finding_for(domain, future, started))
-        return findings
+        futures = [pool.submit(worker) for _ in range(worker_count)]
+        remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+        wait(futures, timeout=remaining)
     finally:
-        # wait=False so a lookup still hung inside getaddrinfo cannot hold up
-        # the caller; cancel_futures drops the ones that never started.
+        # Freeze the result slots before returning. getaddrinfo can outlive the
+        # batch, and shutdown(wait=True) would wait for those calls.
+        with lock:
+            closed = True
         pool.shutdown(wait=False, cancel_futures=True)
 
+    elapsed = time.monotonic() - started
+    return [
+        result
+        if result is not None
+        else _abandoned(domain, "batch deadline exceeded before this lookup finished", elapsed)
+        for domain, result in zip(domains, results, strict=True)
+    ]
 
-def _finding_for(domain: str, future, batch_started: float) -> dict:
-    if future.done() and not future.cancelled():
-        try:
-            return future.result()
-        except Exception as exc:  # noqa: BLE001 - a pool failure is a finding, not a crash
-            # The worker raised outside resolve_fn, so no lookup happened.
-            # "abandoned" with zero elapsed keeps it out of stall detection:
-            # a "completed" record carrying the batch's elapsed time would
-            # admit the domain to a stall set that is closed and never shrinks.
-            return {
-                "domain": domain,
-                "resolved": False,
-                "error": f"resolution pool failure: {type(exc).__name__}",
-                "elapsed_seconds": 0.0,
-                "outcome": "abandoned",
-            }
-    future.cancel()
+
+def _abandoned(domain: str, error: str, elapsed: float) -> dict:
     return {
         "domain": domain,
         "resolved": False,
-        "error": "batch deadline exceeded before this lookup finished",
-        "elapsed_seconds": time.monotonic() - batch_started,
+        "error": error,
+        "elapsed_seconds": elapsed,
         "outcome": "abandoned",
     }

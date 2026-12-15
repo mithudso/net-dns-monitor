@@ -349,3 +349,11 @@ Prompt:
 > Also add to each to create a full sitemap for each site, as well as a llms-full.txt and  llms.txt files for each.
 
 This storefront portion also covers the commissioned deep SEO pass, site readiness and scoped repairs. The fleet operations record holds the cross-site request and any private configuration.
+
+## v33 - 2026-12-15 - In-place repository optimization
+
+Delta: 1
+
+Run the optimizer agent on this repo
+
+Run the optimizer agent on this repo, edit it in place.

@@ -382,6 +382,22 @@ def test_an_unclassified_diagnosis_names_what_was_not_probed(tmp_path):
     assert "external_reachable was not probed" not in text
 
 
+def test_diagnosis_explains_incomplete_probes_without_blaming_settings(tmp_path):
+    text = _diagnose(
+        tmp_path,
+        {
+            "external_reachable": None,
+            "dns_ok": None,
+            "deadline_skipped": ["external_reachable", "dns_ok"],
+        },
+    )
+    assert "classified as: unclassified" in text
+    assert "external_reachable was incomplete at the probe deadline" in text
+    assert "dns_ok was incomplete at the probe deadline" in text
+    assert "external_targets is empty" not in text
+    assert "no domain to resolve" not in text
+
+
 def test_a_healthy_diagnosis_says_nothing_is_broken(tmp_path):
     text = _diagnose(tmp_path, {"external_reachable": True, "dns_ok": True})
     assert "classified as: healthy" in text
