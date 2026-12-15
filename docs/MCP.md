@@ -9,7 +9,20 @@ local Ollama endpoint `http://localhost:11434/api/embeddings` with model
 can index or remove one path. `scripts/watch_and_index.py` watches source changes
 and invokes the indexer for each event. `scripts/install_indexer_daemon.sh` writes
 and starts a per-user LaunchAgent; running it changes persistent host state.
-Developer dependencies are pinned separately in `requirements-index.txt`.
+Developer dependencies are pinned separately in `requirements-index.txt`,
+including the `ollama` client that Chroma's Ollama embedding function imports
+when a collection is opened.
+
+The installer does not re-enable a label that launchd holds disabled. If
+`launchctl bootstrap` ends with `Bootstrap failed: 5: Input/output error`, check
+`launchctl print-disabled gui/$(id -u)` for `com.local.semantic_indexer`. A
+disabled label means someone paused the watcher on purpose; only on the owner's
+request run `launchctl enable gui/$(id -u)/com.local.semantic_indexer` and then
+the installer again. The watcher indexes changes from the moment it starts and
+does not catch up: after a pause, run
+`scripts/semantic_indexer.py --root <checkout> --reconcile <checkout>` first.
+Reconcile leaves chunks whose source the current rules exclude, so an index
+built by an older indexer can still hold them.
 
 `scripts/mcp_server.py` exposes one stdio MCP tool:
 
