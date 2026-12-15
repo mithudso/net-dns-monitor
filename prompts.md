@@ -357,3 +357,11 @@ Delta: 1
 Run the optimizer agent on this repo
 
 Run the optimizer agent on this repo, edit it in place.
+
+## v34 - 2026-12-15 - Local semantic indexer restore
+
+Delta: 1
+
+Prompt:
+
+> The local indexer that's referenced in the plugin, get it back up and running.
