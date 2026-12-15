@@ -247,9 +247,10 @@ comment that is wrong about why is as expensive as code that is wrong.
   start a second DHCP server on the 192.168.1.0/24 LAN.
 - **The Mac App Store build is a reduced edition.** Release signing first ran
   with real certificates on 2026-09-27. `docs/APP_STORE_CHECKLIST.md` records
-  submitted build 1.0 (3) from `395c14e`; `docs/APP_STORE_REVIEW_RESPONSE.md`
-  records its 2026-09-28 rejection and the later build-4 plan. Those dated records
-  do not establish today's review status or live GUI behavior. `netdnsmonitor/distribution.py` detects the App Sandbox from the environment
+  the submissions. `docs/APP_STORE_REVIEW_RESPONSE.md` covers the November 18
+  question about build 1.0 (5). LAN peer discovery is off by default but
+  listens for UDP announcements and answers incoming probes when enabled.
+  Check App Store Connect for the current review status. `netdnsmonitor/distribution.py` detects the App Sandbox from the environment
   and names the features the sandbox or App Review forbid: the failover switch, the
   privileged repairs, the unified log, the router, the shell console and the
   LaunchAgent login item. Each must report itself unavailable, never fail in a way that

@@ -78,9 +78,17 @@ notarization (§10). Both can coexist.
   512x512@2x elements (`ic09`, `ic10`) that ITMS-90236 requires.
 
 **Not verified here:**
-- **Current release and review state needs a live check.** Release signing first ran with real certificates on 2026-09-27, as recorded in `docs/APP_STORE_CHECKLIST.md` step 6. That checklist records processed/submitted build 1.0 (3) from `395c14e`; `docs/APP_STORE_REVIEW_RESPONSE.md` records its 2026-09-28 rejection and the subsequent build-4 plan. These are dated records, not a live check of certificates, App Store Connect, or the installed app.
-- **The Local Network permission prompt has not been observed.** The probe cannot see a GUI prompt. Launch the ad-hoc app once and confirm the prompt shows the `NSLocalNetworkUsageDescription` text. Then deny it once: the app has no way to learn that the denial, not the router, is why the gateway probe fails (see `docs/known-issues.md`), so check what the dashboard says in that state before a reviewer does.
-- **The GUI app itself was not launched sandboxed.** Launching it cannot be automated (see CLAUDE.md). Only the probe executable was run.
+- **Current review status.** Apple asked about the incoming network entitlement in
+  build 1.0 (5) on November 18, 2026. Check the latest message before acting.
+  The [review response](APP_STORE_REVIEW_RESPONSE.md) records what was verified
+  against the archived release and what still requires two Macs.
+- **Local Network permission prompt.** On a test Mac with no previous decision,
+  enable LAN peer discovery, save, quit and reopen. Check the prompt against
+  `NSLocalNetworkUsageDescription`. Test denial separately and verify the core
+  checks continue. An empty peer list alone cannot establish the cause.
+- **Two-Mac peer discovery.** The build 5 walkthrough used a sandboxed demonstration
+  copy. The separate UDP bind check and loopback exchange do not verify discovery
+  between two Macs running the distribution build.
 - **Store file opening and notification display need a manual check.** The app
   opens HTTP(S) URLs through NSWorkspace. Files and folders still use
   `/usr/bin/open`; that path is not verified in the sandbox. The alert
@@ -472,10 +480,14 @@ submission ([Apple](https://developer.apple.com/help/app-store-connect/manage-co
 | Sign-in required | No |
 | Contact | your name, phone, email |
 
-**Notes:** the current text is section 2 of `docs/APP_STORE_REVIEW_RESPONSE.md`. It is
-kept in one place because an earlier copy here gave a wrong peer port and a wrong
-`network.server` justification (corrected 2026-10-02, TASK-367). That file also holds
-the Guideline 2.1 Resolution Center reply.
+For build 1.0 (5), save section 2 of the [review response](APP_STORE_REVIEW_RESPONSE.md)
+in **Notes**, then send section 1 in **Reply to App Review**. The November 18
+message asks for both. Keep the attached launch walkthrough. Wait for Apple's
+answer before starting another submission.
+
+For later builds, recheck the listening port, default state, settings labels,
+restart behavior, dashboard result and attached recording against the candidate.
+Keep the explanation of incoming announcements and health-check replies in Notes.
 
 ## 7. Submit
 
@@ -488,6 +500,7 @@ you can reply without a new build when a note is enough.
 
 | Risk | Status | Mitigation |
 |---|---|---|
+| 2.4.5 incoming network entitlement | Explanation requested for 1.0 (5) | LAN peer discovery receives unsolicited UDP announcements and answers incoming health checks. Give reviewers the two-Mac steps in §6.7. |
 | 2.5.2: bundled Python flagged for `itms-services` | Mitigated | Build strips and scans for it |
 | 2.5.2: bundled interpreter treated as executing code | Unverified; no Apple text either way | Review notes state all code ships in the bundle and nothing is downloaded |
 | 5.1.2(i): third-party AI without permission | Mitigated | Versioned consent gate, disclosure dialog, revoke menu |
@@ -497,7 +510,7 @@ you can reply without a new build when a note is enough.
 | Icon quality | Done (2026-09-27) | `make_icon.py` draws the designed icon; review `make_icon.py preview.png` after any change to it |
 | ITMS-90236 (icon sizes) | Mitigated | ICNS includes 512 and 512@2x; `--icon` checks a designed icon for the same |
 | Local Network privacy prompt (macOS 15+) | Mitigated | `NSLocalNetworkUsageDescription` is in the plist and the build refuses a bundle without it. It names what triggers the prompt: LAN peer discovery (off by default in this edition) or a local address the user adds. The default configuration contacts only public addresses and the system resolver. A denial is not detectable from inside the app; see `docs/known-issues.md` |
-| 2.5.19: hidden, dormant or undocumented features | Mitigated for the console and router; privileged-repair and failover source remains | The build deletes `cli`, `cli_console`, `commands`, `console`, `console_window`, `router` and `router_window` from the bundle. `privileges.py` (the sudoers writer and its administrator dialog), `repair_executor.py` and `failover.py` still ship, switched off by `distribution.detect()`; the Notes for Review say so in those words. Nothing is obfuscated. Removing `privileges.py` needs a split of the privilege probes the tick path calls (`docs/APP_STORE_REVIEW_RESPONSE.md` section 4) |
+| 2.5.19: hidden, dormant or undocumented features | Mitigated for the console and router; privileged-repair and failover source remains | The build deletes `cli`, `cli_console`, `commands`, `console`, `console_window`, `router` and `router_window` from the bundle. `privileges.py` (the sudoers writer and its administrator dialog), `repair_executor.py` and `failover.py` still ship, switched off by `distribution.detect()`. The Notes describe the restriction on privileged repairs. Nothing is obfuscated. Removing `privileges.py` needs a split of the privilege probes the tick path calls (`docs/APP_STORE_REVIEW_RESPONSE.md` section 4) |
 | 2.5.5: IPv6-only network | Mitigated, never run on NAT64 | The heartbeat ends with `ping_host_name` (`dns.google`) over `ping6`, which uses the NAT64-synthesized address; the TCP probes resolve IPv4 literals through `getaddrinfo`. Test on Apple's NAT64 network before submitting (`docs/APP_STORE_REVIEW_RESPONSE.md` section 4) |
 | Privacy manifest / required-reason API (ITMS-91053, ITMS-91056) | Mitigated, enforcement on macOS unknown | `packaging/appstore/PrivacyInfo.xcprivacy` ships in `Contents/Resources`: tracking off, the two collected-data types the App Privacy label declares, and the one required-reason category the app demonstrably uses (system boot time via `time.monotonic()`, reason 35F9.1). The build lints it and applies the TN3181 invalid cases, because an empty `NSPrivacyAccessedAPITypes` array is itself invalid. Apple's required-reason text names iOS, iPadOS, tvOS, visionOS and watchOS only ([source](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)), so whether macOS uploads are checked is unverified; the interpreter's own file-timestamp calls are not declared |
 | SDK floor for uploads (Xcode 26, since 2026-04-28) | Not applicable | The requirement names the iOS-family SDKs, not macOS ([source](https://developer.apple.com/news/upcoming-requirements/)). The launcher is rebuilt against the installed SDK regardless |

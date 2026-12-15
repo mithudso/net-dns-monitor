@@ -1,158 +1,128 @@
-# App Review reply — Guideline 2.1 Information Needed, build 1.0 (3)
+# App Review for macOS 1.0 (5) — Guideline 2.4.5
 
-- **Submission ID:** `4283c533-7a50-4d5d-91ff-af3f312417de`
-- **Rejected:** 2026-09-28 19:16, Guideline 2.1 — Information Needed (new developer account)
-- **Bundle ID:** `com.mitchhudson.netdnsmonitor`, team `L9ELX85ZFD`, from the App Store profile
-  `/Users/mitch/Documents/NetDNSMonitor_AppStore.provisionprofile` (expires 2027-09-27). Pass it
-  as `--bundle-id` to `scripts/appstore/build_appstore.py`; the script's default is a dev value.
-- **Status of this document:** every claim below was checked against the code on
-  2026-10-02 (TASK-367). The Notes, the reply's external-services list and section 4 were
-  re-checked against a fresh ad-hoc store bundle on 2026-10-17 (TASK-417). Re-check any
-  line you change.
+Apple’s November 18, 2026 message asks why the app needs
+`com.apple.security.network.server`. **Keep the entitlement for this build.**
+A second Mac can initiate contact. The first Mac must listen for announcements
+and answer health checks, even when it has never contacted that peer. Discovery
+is off by default. A reviewer launching one copy won’t see another Mac.
 
-## Before you send — do these in order
+The September 28 Guideline 2.1 request was about a new developer account.
+The November 18 reply included a launch recording. The later message asks
+specifically about incoming connections. The earlier Notes mentioned UDP
+but omitted the receive and reply behavior and how to see it.
 
-0. **Build 1.0 (4) from `master` and select it on the version page.** Build 3 posts a
-   "Console … UNAVAILABLE_IN_APP_STORE_BUILD" banner about a second after every launch:
-   `launch_tick` opened the shell console because `auto_open_console` defaults on. The
-   reviewer, and the video, would see it. Fixed on `master` 2026-10-02 (TASK-367). The
-   version is in Rejected, not Waiting for Review, so a new build can go with the reply.
-1. **Record the video from the signed, sandboxed build 4 on a release macOS, and put
-   its exact version in the reply** (Apple menu → About This Mac). This Mac reports
-   macOS 27.2 build 26B5091g, which is a beta. Apple asks for "the latest operating
-   system", so record on the current public release if you can, and never call a beta a
-   release. The GUI has never been launched sandboxed on 27.x, so the recording is also the
-   first real test. Use `scripts/appstore/record_demo.py` (section 3).
-2. **Watch for two things while recording.** If the prompt does not appear, quit the app
-   and re-record. If the banner does not appear, leave that
-   step out:
-   - Build 4 starts with LAN peer status off (`distribution.default_overrides`). The
-     **Local Network** prompt appears only after you turn it on in Settings (recording
-     step 9). Click Allow on camera.
-   - **Test network alert** must show a banner. Alerts post through
-     `UNUserNotificationCenter` (`netdnsmonitor/user_notify.py`); the first alert makes macOS
-     ask for notification permission, so click Allow on camera. This path has not been run
-     from the signed app. If no banner appears, leave that step out of the video rather than
-     ship a step that fails.
-3. **Attach the MP4 to the reply** in the Resolution Center. Do not cite
-   `https://llms-explorer.com/net-dns-monitor/app-review-demo.mp4` until it serves a video:
-   on 2026-10-02 it returned the site's HTML shell (`content-type: text/html`).
-4. Paste section 2 into **App Review Information → Notes** first, then section 1 into
-   **Reply to App Review**, then **Resubmit to App Review**. After that, do not upload
-   another build while the submission is waiting for review.
+## Before sending
 
-## 1. Reply to App Review (3,102 characters — limit 4,000)
+1. Check the latest message and selected build in App Store Connect. These
+   drafts cover 1.0 (5). Retain the review attachments and contact details.
+2. Under **Edit → App Review Information → Notes**, save section 2 and verify
+   the saved text. Use **Reply to App Review** for section 1. Send the reply
+   before resubmitting. Apple allows correspondence until resubmission.
+3. Wait for App Review to respond. The November message offers a clarification
+   path. Resubmitting immediately starts another review and closes the current
+   exchange. If Apple asks for a change to the binary, address it and verify
+   a new build before resubmitting.
+
+Apple explains when to reply and when to resubmit at
+<https://developer.apple.com/help/app-review/after-submitting-for-review/review-status/>
+and how to reply at
+<https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/reply-to-app-review-messages/>
+
+## 1. Reply to App Review
 
 ```text
-Hello,
+Hello App Review,
 
-Thank you for the review. Answers to each item follow; the setup, entitlement and privacy information is also in the App Review Information Notes.
+Net-DNS-Monitor 1.0 (5) uses com.apple.security.network.server for optional LAN peer discovery. This lets a user compare two Macs to see whether a connectivity problem affects one Mac or both.
 
-1. SCREEN RECORDING
-Attached: app-review-demo.mp4, recorded on a physical Mac running macOS [EXACT VERSION — fill in from About This Mac]. It starts at launch and shows: the menu bar status item and Dock latency badge; the menu; the dashboard; "Run full diagnosis"; the mini window; the Claude consent dialog (Allow, then Withdraw Claude permission); turning on LAN peer status and the Local Network permission prompt; and the Privacy Policy link.
+Discovery is off until the user enables it. The app then listens on UDP port 45737 by default. Another Mac can initiate contact by announcing its presence or sending a health check. This Mac receives those announcements, updates the dashboard and answers an incoming health check with a direct UDP reply (pong). The listener is needed even when this Mac has sent no request to that peer.
 
-2. PURPOSE AND AUDIENCE
-Net-DNS-Monitor is a menu bar utility that tells a Mac user whether a connectivity problem is their Wi-Fi/Ethernet link, their router, or DNS. A browser only says "no internet". The app checks reachability every few seconds, runs a read-only troubleshooting ladder when something fails, and writes a local incident report the user can hand to IT. Audience: remote workers, developers, and IT/help-desk staff.
+To verify, run the app on two Macs on the same IPv4 subnet with broadcast traffic allowed. On each Mac, choose Open dashboard from the menu bar, then Open settings under Tools. Under LAN peer discovery, change Enabled from no to yes. Leave UDP port at 45737. For a quick test, set Announce every (seconds) to 10. Click Save, quit and reopen both apps, then allow Local Network access if prompted.
 
-3. SETUP
-The app has no accounts, no login, no user-generated content, and no paid content or in-app purchases. No credentials or sample files are needed.
-1) Launch the app. A status item appears in the menu bar; the Dock tile shows the latest ping time.
-2) Menu > Open dashboard shows live status. Click "Run full diagnosis".
-3) Optional: Dashboard > Open settings > LAN peer discovery turns on status sharing with other Macs on the same network (takes effect at next launch); macOS then asks for Local Network access.
-4) Optional: Menu > Credentials stores the user's own Anthropic API key, Slack webhook, or SMTP password in the macOS Keychain. Every core feature works without them.
+In each dashboard, look under OTHER MONITORS ON THIS NETWORK for the other Mac’s name, address and status. One Mac alone can show “none discovered yet”.
 
-4. EXTERNAL SERVICES
-- Reachability: ICMP ping to 2001:4860:4860::8888, then 8.8.8.8 and 1.1.1.1, and last the name dns.google over IPv6 (so an IPv6-only network can still answer); TCP connects to 1.1.1.1:443 and 8.8.8.8:443; during diagnosis, a DNS query to 2606:4700:4700::1111 (Cloudflare), then 1.1.1.1:53; a system DNS lookup of api.anthropic.com as a control name (name resolution only, no data sent). These carry no personal data.
-- LAN peer status (off by default; the user turns it on in Settings): a UDP broadcast on the local subnet, port 45737, containing the Mac's hostname and health. Nothing leaves the LAN.
-- Anthropic Claude API (optional): only with the user's own API key AND explicit consent in an in-app dialog that lists the data sent (the incident classification, probe results with domain names, and the text of each troubleshooting step, which includes interface names, this Mac's IP addresses, router and DNS server addresses, and DNS search domains). Consent is versioned and can be withdrawn from the menu.
-- Slack webhook / SMTP (optional): alerts to the user's own channel or mailbox.
-- No analytics, advertising, tracking, or crash-reporting SDKs.
-
-5. REGIONS
-The app works the same in every region. No regional differences.
-
-6. REGULATION
-The app is not in a regulated industry and contains no protected third-party material.
-
-Mitchell Hudson
+Please continue reviewing build 1.0 (5). Thank you.
 ```
 
-## 2. App Review Information → Notes (3,013 characters — limit 4,000)
+## 2. App Review Information → Notes
 
 ```text
-NO ACCOUNT NEEDED. No login, no demo account, no sample files, no in-app purchases.
+Net-DNS-Monitor 1.0 (5) • Mac App Store
 
-WHAT IT DOES: Menu bar utility that tells the user whether a connection problem is the local link, the router, or DNS, and writes a local incident report.
+INCOMING CONNECTIONS AND GUIDELINE 2.4.5
+The app uses com.apple.security.network.server for optional LAN peer discovery. Comparing two Macs helps a user tell whether an outage affects just one device or the network. Discovery is off by default because it shares the Mac’s hostname and connectivity status.
 
-HOW TO REVIEW
-1. Launch. A status item appears in the menu bar; the Dock tile shows the latest ping time.
-2. Menu > Open dashboard: live ping time, packet loss, throughput and DNS status.
-3. Dashboard > Run full diagnosis. On a healthy network it reports that nothing is broken. Steps that need administrator rights are not in this edition and say so.
-4. Menu > Toggle mini window: floating status window.
-5. Menu > Test network alert posts a sample banner. Menu > Open last report opens the newest incident report (none exists until an incident occurs). Menu > Refresh network status re-reads the network service order shown in the top rows (read only).
-6. Menu > Credentials stores the user's own Anthropic key, Slack webhook or SMTP password in the Keychain. All are optional.
-7. Menu > Allow Claude diagnosis...: consent dialog listing exactly what would be sent to Anthropic. Menu > Withdraw Claude permission revokes it.
-8. Menu > Privacy Policy opens https://llms-explorer.com/net-dns-monitor/privacy/
+When enabled, the app binds a UDP socket (default port 45737). Another copy can initiate contact without a prior request from this Mac. The app receives broadcast announcements, records peer status and responds to incoming unicast health checks with a UDP pong. It also sends announcements and health checks. Outbound checks and services use com.apple.security.network.client.
 
-NOT IN THE MAC APP STORE EDITION: switching the network service order, privileged repairs (DNS cache restart, DHCP renew), reading the system log, the router, the shell console, and the login-item agent. The shell console, router and command-line code are not in this bundle. The source for privileged repairs and the network-order switch is in the bundle but never runs: the app turns it off when it detects the App Sandbox, and the menus and buttons for it do not exist. A step that would need it reports UNAVAILABLE_IN_APP_STORE_BUILD and says nothing was changed. Nothing is hidden or obfuscated. Each troubleshooting step runs from a Python script shipped inside the signed bundle; this edition cannot edit, add or download scripts.
+HOW TO SEE THE LISTENER IN USE
+1. Use two Macs on the same IPv4 subnet with peer traffic and broadcasts allowed. On each Mac, open the menu-bar item, choose Open dashboard, then Open settings under Tools.
+2. Under LAN peer discovery, change Enabled (broadcasts hostname + health) from no to yes. Keep UDP port at 45737 on both. For a quick test, set Announce every (seconds) to 10 instead of 300.
+3. Click Save, quit and reopen both apps. Allow Local Network access if macOS asks. After an announcement, look for the other Mac’s name, address and status under OTHER MONITORS ON THIS NETWORK in the dashboard. A single Mac can show “none discovered yet”.
+4. To restore defaults, set Enabled to no and the interval to 300, save, quit and reopen.
 
-ENTITLEMENTS (no temporary exceptions)
-- com.apple.security.network.client: outbound reachability probes, DNS lookups, and optional user-configured HTTPS (Anthropic, Slack) and SMTP.
-- com.apple.security.network.server: UDP and ICMP need it in the sandbox (the ping heartbeat). It also lets the optional LAN peer socket (UDP port 45737) receive broadcasts, which is off by default and enabled in Settings > LAN peer discovery; macOS then shows the Local Network prompt. In the default configuration the app contacts only public addresses and the system resolver, so no Local Network prompt is expected at first launch.
+WALKTHROUGH AND CORE FEATURES
+The video attached to our November 18 review reply starts at launch on a physical Mac. It shows the dashboard, Ping now, Run full diagnosis, mini window and Settings using a sandboxed demonstration copy built from the same source as the submitted build. The two-Mac test above is separate.
 
-AI DISCLOSURE (5.1.2(i)): Nothing is sent to Anthropic unless the user has added their own API key and accepted the consent dialog, which names Anthropic and lists the data. Consent is versioned and revocable.
+This free menu-bar utility helps Mac users and IT support diagnose internet and DNS problems. No account, sign-in, sample files, subscription, in-app purchases or user-generated content. One Mac is enough for the core checks. Choose Open dashboard, then Ping now or Run full diagnosis. A healthy connection can yield no incident. Reports are stored locally. This sandboxed edition performs no privileged repairs. Its Python runtime and diagnostic code ship in the signed app. The app downloads no executable code.
 
-PRIVACY: No analytics, advertising, tracking or crash-reporting SDKs. Incident reports stay on the Mac.
+EXTERNAL SERVICES AND PRIVACY
+Default checks use the system resolver, Google and Cloudflare public addresses for reachability, and Cloudflare for direct DNS checks. The control lookup of api.anthropic.com is DNS only. Optional Claude diagnosis requires the user’s own Anthropic API key and explicit in-app consent before sending diagnostics. Permission can be withdrawn from the menu. Optional Slack webhook and SMTP alerts require user configuration. No advertising, analytics or tracking in the app. The Privacy Policy is available from the menu.
 
-The app bundles a Python runtime inside the signed app. It downloads and runs no code.
+REGIONS AND CONTENT
+Features are the same wherever the app is distributed. This is a network diagnostic utility. It offers no regulated services or protected third-party media.
 ```
 
-## 3. Making the recording
+## 3. Verification and optional additional evidence
+
+The archived release package matched the build receipt. The signed app passed
+strict, deep signature verification. Only the main executable carries the
+network server entitlement. The Python helper inherits the sandbox.
+The archived Notes matched the receipt too.
+The relevant source is revision `725bf871c781d3962dde6b3015784afe0e3cffe5`.
+
+- `distribution.default_overrides` starts discovery off. The setting and the
+  port are restart-only. `App._peer_tick` starts the listener when enabled.
+- `PeerNetwork.start` binds an IPv4 UDP socket. The reader calls `recvfrom`.
+  `_handle` records announcements and calls `_reply_pong` for an incoming
+  probe. The dashboard shows the peer registry. This works independently
+  of the fleet server, which the Store edition omits.
+- An external Python interpreter loaded the archived app’s peer modules and
+  verified incoming announcements and probe replies over loopback. The
+  separate sandbox probe verified UDP bind. Neither test establishes a
+  two-Mac exchange in the signed app or the macOS permission prompt.
+
+If Apple asks for a demonstration, record section 2’s two-Mac test on an
+isolated test LAN with non-personal device names. Show launch, the saved
+settings, relaunch and the peer row. Restore defaults on both Macs afterward.
+If no peer appears, check Local Network access, matching ports, broadcast
+support and client isolation. A single Mac cannot demonstrate a second peer.
+
+Apple explains UDP send and receive permissions at
+<https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server>
+
+### Recording a follow-up if requested
 
 `scripts/appstore/record_demo.py` wraps `screencapture -v` and an `ffmpeg` H.264 encode.
 It captures the full screen, and the terminal needs Screen Recording permission
 (System Settings → Privacy & Security → Screen Recording).
 
-Quit the app first, so the video starts at launch.
+Quit the app first so the video starts at launch.
 
 ```bash
 cd /Users/mitch/dev/net-dns-monitor
-python3 scripts/appstore/record_demo.py start
-# … perform the steps below …
-python3 scripts/appstore/record_demo.py stop   # writes build/appstore/demo/app-review-demo.mp4
+python3 /Users/mitch/dev/net-dns-monitor/scripts/appstore/record_demo.py start
+# Perform the two-Mac test in section 2.
+python3 /Users/mitch/dev/net-dns-monitor/scripts/appstore/record_demo.py stop
 ```
 
-Recording order (60–120 s):
+Use a clean desktop. Review the full recording for private information before
+attaching it to the existing thread. Keep recordings out of version control.
 
-1. Open the store build from `/Applications` (Finder double-click).
-2. Point at the menu bar status item and the Dock latency badge.
-3. Open the menu. Pause on it so every item is readable.
-4. **Open dashboard** → **Run full diagnosis**. Let the output finish.
-5. **Toggle mini window**, then close it.
-6. **Test network alert** — keep only if a banner appears (see "Before you send").
-7. **Allow Claude diagnosis…** → read the dialog → Allow. Then **Withdraw Claude permission**.
-8. **Privacy Policy** → the browser opens the policy page.
-9. Dashboard → **Open settings** → LAN peer discovery → tick **Enabled** → Save. The
-   setting takes effect at the next launch (`settings_window.py` lists it as restart-only),
-   so quit from the menu and reopen the app. Allow the **Local Network** prompt when it
-   appears.
+## 4. Historical checks from October 2026
 
-Keep the file small (well under 100 MB). Apple publishes no Resolution Center attachment
-limit, and App Preview limits (15–30 s) do not apply to a review recording.
-
-## 4. Known second-rejection risks (open on `master`)
-
-Fixed on `master` on 2026-10-02 and shipped in build 4: the launch console banner, the
-`osascript` notification fallback in the sandbox (now skipped), a Keychain read that could
-raise during app construction, and the failover rows that pointed store users at
-`config.yaml`. Build 4 also starts with LAN peer discovery and the console auto-open off
-(owner decision, 2026-10-02). Changed on 2026-10-17 (TASK-417), and in the next build:
-the store bundle no longer contains the shell console, router or command-line modules; it
-carries a valid `PrivacyInfo.xcprivacy`; the Local Network prompt text names what
-triggers it; the Claude consent text names what the step outcomes contain (consent
-version 2, so no earlier grant counts); and the heartbeat ends with an IPv6 ping to a
-host name for NAT64 networks. The risks below remain. The reply above describes the build
-as it is, so it can go without them.
+These checks predate build 5. Recheck any relevant item against the next
+candidate before relying on it. The November message identifies only the
+incoming network entitlement.
 
 | Risk | Where | Option |
 |---|---|---|

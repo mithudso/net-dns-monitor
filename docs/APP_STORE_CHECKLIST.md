@@ -1,10 +1,10 @@
 # Mac App Store submission checklist
 
-State as of **2026-09-27**, branch `master` (the App Store work merged in
-PR #6). This file orders the
-work and records what is done; `docs/APP_STORE_SUBMISSION.md` explains each
-step and holds the metadata text. Section numbers in the form §n refer to that
-document.
+**Build 1.0 (5)** received a Guideline 2.4.5 request on November 18, 2026.
+Start with [the reply and Notes](APP_STORE_REVIEW_RESPONSE.md) and step 9.
+
+The original checklist dates to September 27, 2026. Section numbers (§n)
+refer to the [submission guide](APP_STORE_SUBMISSION.md).
 
 The store edition is a reduced build: no failover switch, no privileged
 repairs, no unified-log evidence, no router, no shell console, no LaunchAgent
@@ -33,8 +33,8 @@ Not verified, because it cannot be from a script: the sandboxed GUI app was
 not launched in that measurement, so the manual checks in step 5 were still
 open. Release signing subsequently ran with real certificates on 2026-09-27
 (step 6). Build 1.0 (3) was submitted (step 7), then rejected for information
-on 2026-09-28; `APP_STORE_REVIEW_RESPONSE.md` records the later build-4 plan.
-Check App Store Connect for the current review state.
+on 2026-09-28. See step 9 for the subsequent build 5 review. Check App Store
+Connect for any newer messages.
 
 ## 2. Steps, in order
 
@@ -267,20 +267,26 @@ Uploads so far (2026-09-27):
       2026-09-27 at 20:08 CDT: "1.0 Waiting for Review", one item, build
       1.0 (3), set to release automatically on approval. App Store Connect app
       ID `6816765128` (<https://appstoreconnect.apple.com/apps/6816765128>).
-- [x] On rejection (2026-09-28: Guideline 2.1 App Completeness / new developer account questionnaire):
-      Complete response prepared in `docs/APP_STORE_REVIEW_RESPONSE.md` addressing all 6 items
-      (screen recording walkthrough guide, purpose, setup instructions, external services,
-      regional consistency, regulatory compliance). Updated review notes in `docs/APP_STORE_SUBMISSION.md`.
-      No new build required; reply directly in App Store Connect Resolution Center.
-- [ ] After approval: tag the submitted commit on `master`
-      (`git tag v1.0-appstore-3 395c14e && git push github v1.0-appstore-3`).
+- [x] Apple requested more information under Guideline 2.1 on September 28.
+      Build 1.0 (5) from `725bf87` was submitted on November 18 with a reply
+      and a launch recording.
+- [x] November 18, Guideline 2.4.5. Confirmed the signed build has the server
+      entitlement and the optional LAN listener. Prepared the [review response](APP_STORE_REVIEW_RESPONSE.md).
+- [ ] Check the latest message and selected build. Save and verify section 2 in
+      **App Review Information → Notes**, preserving the attachments.
+- [ ] Send section 1 through **Reply to App Review** in the existing thread.
+      Wait for Apple's response before resubmitting.
+- [ ] After approval, verify the approved build and its source revision against
+      the release receipt before tagging it.
 
 ## 3. Every later upload
 
 1. Bump `--build-number` (and `--version` for a new release).
 2. `ruff check . && ruff format --check . && python3 -m pytest -q`.
 3. Ad-hoc build, probe, and the step 5 checks that touch what changed.
-4. Release build (step 6), validate and upload (step 7), "What's New", submit.
+4. Make the release build (step 6). Check the signed entitlements against the
+   features and update the reviewer walkthrough and Notes (§6.7) for that build.
+5. Validate and upload (step 7), update "What's New" and submit.
 
 ## 4. Open items that do not block submission
 
