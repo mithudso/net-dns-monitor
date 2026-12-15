@@ -86,13 +86,13 @@ and proves nothing about the world.
 - **No live Slack or SMTP delivery has been confirmed.** Both channels are
   covered with injected transports. Neither has been observed delivering a real
   message.
-- **Current App Store review and live GUI behavior need verification.**
-  Release signing ran with real certificates on 2026-09-27, and the checklist
-  records processed/submitted build 1.0 (3). The review-response document records
-  its 2026-09-28 rejection and a later build-4 plan. These records supersede the
-  earlier certificate-absence claim. They do not verify today's approval,
-  certificates, installed build, or sandboxed GUI operation. See
-  `docs/APP_STORE_CHECKLIST.md` steps 6–7 and `docs/APP_STORE_REVIEW_RESPONSE.md`.
+- **App Review questioned the incoming network entitlement in 1.0 (5).**
+  On November 18, 2026, Apple requested an explanation of the listener or
+  removal of the entitlement. Optional LAN peer discovery receives unsolicited
+  UDP announcements and answers incoming health checks. The archived code
+  passed a loopback exchange. Verification on two physical Macs and Apple's
+  decision remain open. See the [reply and Notes](APP_STORE_REVIEW_RESPONSE.md)
+  and [submission checklist](APP_STORE_CHECKLIST.md) step 9.
 - **The app's router mode is covered only as text.** `b07eee5` rewrote
   `router.py`. `tests/test_router.py` asserts on the generated root script as a
   string and never runs it. UNVERIFIED: whether the rewritten start and stop

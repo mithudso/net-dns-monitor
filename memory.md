@@ -646,3 +646,25 @@ Completed on the host: deleted the untracked `pyproject.toml`, `main.py` and `uv
 Verification: `codex mcp list` shows `local_chromadb` enabled, and a stdio `tools/call` of `search_codebase` returned source chunks with `isError` false; `launchctl print` shows `com.mitch.ollama-login` ran once with exit 0 and Background Items lists it `enabled, allowed`; the watcher is still running with an empty error log. Not observed: Ollama starting after a real login or reboot.
 
 Remaining: the watcher and Ollama both start at login, and an index call made before Ollama listens on `127.0.0.1:11434` fails and is not retried until that file changes again. The idle indexer was not restarted: its checkout `~/.global-ai-hub` holds scripts and a `config.yaml` older than its own HEAD since a 2026-12-13 sync, and that needs the owner's decision in that repository.
+
+## v37 - 2026-12-15 - App Review for build 1.0 (5)
+
+Delta: 2
+
+On November 18 Apple asked for a justification of the server entitlement or
+its removal. Retain it. The archived 1.0 (5) package and prior Notes matched
+the release receipt for 725bf87. The signature verified. LAN peer discovery
+starts off and uses an incoming UDP listener when enabled. Shipped modules
+loaded with an external interpreter received an unsolicited announcement
+and answered a probe over loopback. The separate sandbox probe verified UDP
+bind. Two physical Macs and the permission prompt remain unverified.
+
+Updated the reply, full Notes, submission guide, checklist and project
+guidance. The November message is separate from the September 2.1 request.
+No app or entitlement changes. Kept private receipts and recordings outside
+Git. Local lint, formatting, documentation checks and five storefront tests
+passed. Pytest passed 3,221 tests with one optional launchd dependency skip.
+
+The review page required sign-in. No Apple account changes, reply or
+resubmission. After checking for newer messages, save the Notes and reply
+in the existing thread. Wait for Apple's response before resubmitting.

@@ -375,3 +375,9 @@ Prompt:
 > 1. I meant the idle indexer. 2. Yes. 3. Yes. 4. Yes.
 
 The four numbers answer the open questions of v34: which indexer was meant, adding Ollama to the login items, deleting the untracked `pyproject.toml`, `main.py` and `uv.lock`, and enabling the Codex `local_chromadb` MCP entry.
+
+## v36 - 2026-12-15 - App Review for build 1.0 (5)
+
+Delta: 1
+
+The app was rejected from the appstore, help me diagnose and resolve the issues that caused the rejection: [Image #1]
