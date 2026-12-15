@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ 12caa17 dirty
-> Generated: 2026-11-19 by crawl-repo-to-llms v1.2.0 (partial static adapter)
-> Census: 300 enumerated / 0 deep-read / 300 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ ef82c75 dirty
+> Generated: 2026-12-15 by crawl-repo-to-llms v1.2.0 (partial static adapter)
+> Census: 318 enumerated / 0 deep-read / 318 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -178,6 +178,24 @@
 - "scripts/build_direct_release.py" | tooling | ordinary | shallow. [src: "scripts/build_direct_release.py"#L1] Role and importance are retrieval hints. [asserted]
 - "scripts/check_docs.py" | tooling | high | shallow. [src: "scripts/check_docs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "scripts/com.mitchhudson.net-dns-monitor.plist" | tooling | ordinary | shallow. [src: "scripts/com.mitchhudson.net-dns-monitor.plist"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/__init__.py" | tooling | ordinary | shallow. [src: git] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/__main__.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/__main__.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/catalog.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/catalog.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/content.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/content.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/encoder-requirements.txt" | tooling | ordinary | shallow. [src: "scripts/devsearch/encoder-requirements.txt"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/encoder.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/encoder.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/events.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/events.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/governor.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/governor.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/install.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/install.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/requirements.txt" | tooling | ordinary | shallow. [src: "scripts/devsearch/requirements.txt"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/search.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/search.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/service.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/service.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/test_catalog.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/test_catalog.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/test_governor.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/test_governor.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/test_service.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/test_service.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/test_ui.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/test_ui.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/ui.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/ui.py"#L1] Role and importance are retrieval hints. [asserted]
+- "scripts/devsearch/worker.py" | tooling | ordinary | shallow. [src: "scripts/devsearch/worker.py"#L1] Role and importance are retrieval hints. [asserted]
 - "scripts/generate_static_dossier.py" | tooling | high | shallow. [src: "scripts/generate_static_dossier.py"#L1] Role and importance are retrieval hints. [asserted]
 - "scripts/install.sh" | tooling | critical | shallow. [src: "scripts/install.sh"#L1] Role and importance are retrieval hints. [asserted]
 - "scripts/install_indexer_daemon.sh" | tooling | high | shallow. [src: "scripts/install_indexer_daemon.sh"#L1] Role and importance are retrieval hints. [asserted]

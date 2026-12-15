@@ -1,7 +1,7 @@
 # net-dns-monitor — infrastructure retrieval map
-> Source: repository worktree · remote URL omitted @ 12caa17 dirty
-> Generated: 2026-11-19 by crawl-repo-to-llms v1.2.0 (partial static adapter)
-> Census: 300 enumerated / 0 deep-read / 300 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ ef82c75 dirty
+> Generated: 2026-12-15 by crawl-repo-to-llms v1.2.0 (partial static adapter)
+> Census: 318 enumerated / 0 deep-read / 318 shallow · partial: census only; no deep cards or executable inventory
 
 - ".github/FUNDING.yml". [src: ".github/FUNDING.yml"#L1]
 - ".github/ISSUE_TEMPLATE/bug_report.md". [src: ".github/ISSUE_TEMPLATE/bug_report.md"#L1]
@@ -29,6 +29,24 @@
 - "scripts/build_direct_release.py". [src: "scripts/build_direct_release.py"#L1]
 - "scripts/check_docs.py". [src: "scripts/check_docs.py"#L1]
 - "scripts/com.mitchhudson.net-dns-monitor.plist". [src: "scripts/com.mitchhudson.net-dns-monitor.plist"#L1]
+- "scripts/devsearch/__init__.py". [src: git]
+- "scripts/devsearch/__main__.py". [src: "scripts/devsearch/__main__.py"#L1]
+- "scripts/devsearch/catalog.py". [src: "scripts/devsearch/catalog.py"#L1]
+- "scripts/devsearch/content.py". [src: "scripts/devsearch/content.py"#L1]
+- "scripts/devsearch/encoder-requirements.txt". [src: "scripts/devsearch/encoder-requirements.txt"#L1]
+- "scripts/devsearch/encoder.py". [src: "scripts/devsearch/encoder.py"#L1]
+- "scripts/devsearch/events.py". [src: "scripts/devsearch/events.py"#L1]
+- "scripts/devsearch/governor.py". [src: "scripts/devsearch/governor.py"#L1]
+- "scripts/devsearch/install.py". [src: "scripts/devsearch/install.py"#L1]
+- "scripts/devsearch/requirements.txt". [src: "scripts/devsearch/requirements.txt"#L1]
+- "scripts/devsearch/search.py". [src: "scripts/devsearch/search.py"#L1]
+- "scripts/devsearch/service.py". [src: "scripts/devsearch/service.py"#L1]
+- "scripts/devsearch/test_catalog.py". [src: "scripts/devsearch/test_catalog.py"#L1]
+- "scripts/devsearch/test_governor.py". [src: "scripts/devsearch/test_governor.py"#L1]
+- "scripts/devsearch/test_service.py". [src: "scripts/devsearch/test_service.py"#L1]
+- "scripts/devsearch/test_ui.py". [src: "scripts/devsearch/test_ui.py"#L1]
+- "scripts/devsearch/ui.py". [src: "scripts/devsearch/ui.py"#L1]
+- "scripts/devsearch/worker.py". [src: "scripts/devsearch/worker.py"#L1]
 - "scripts/generate_static_dossier.py". [src: "scripts/generate_static_dossier.py"#L1]
 - "scripts/install.sh". [src: "scripts/install.sh"#L1]
 - "scripts/install_indexer_daemon.sh". [src: "scripts/install_indexer_daemon.sh"#L1]

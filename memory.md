@@ -682,3 +682,23 @@ and prompt review evidence private. No watcher or model changes.
 Local checks passed for lint, formatting, documentation and pytest
 (3,221 passed, one skipped). Remaining work after the design is a separately
 authorized pilot to measure retrieval quality, coverage and resource use.
+
+## v39 - 2026-12-15 - Local workspace search
+
+Delta: 1
+
+Implemented the first rollout of the v38 design as a separate per-user
+developer tool with local SQLite FTS5, CPU-only Jina embeddings, native
+filesystem events, a durable queue and capped resource use. The launcher
+and installer are separate from the DNS app and existing watcher. Refreshed
+the static source inventory. Kept model weights and host data out of Git.
+
+The installed daemon and command matched reviewed source. A temporary file
+was found via CLI, native palette and scoped stdio MCP. Its edit produced a
+new vector and old and deleted content stopped appearing. The fixture was
+removed. The offline developer suite passed 65 tests. Disk sizing and a
+held-out retrieval check support a bounded semantic pilot only.
+
+The workspace inventory is ongoing. Review coverage, storage, latency and
+recovery after a week before broadening semantic scope. Large files over
+1 MiB are metadata-only. No VoiceOver session or sustained load certification.

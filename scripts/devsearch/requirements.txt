@@ -1,0 +1,6 @@
+-r encoder-requirements.txt
+watchdog==6.0.0
+psutil==7.2.2
+pyobjc-framework-Cocoa==12.2.2
+fastmcp==4.1.8
+pathspec==0.12.1

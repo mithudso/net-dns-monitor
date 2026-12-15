@@ -387,3 +387,9 @@ The app was rejected from the appstore, help me diagnose and resolve the issues 
 Delta: 1
 
 Run the deep prompt optimizer on this prompt and then run it: Design an ideal useful efficient accessible functional robust semantic indexing strategy using the best model that doesn't consume all of my resources. And reliably and consistently keeps all of my files in ~/dev indexed and searchable.
+
+## v38 - 2026-12-15 - Local workspace search
+
+Delta: 1
+
+Implement that using the recommended settings.
