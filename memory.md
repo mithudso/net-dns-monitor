@@ -634,3 +634,15 @@ Completed in the repository: `requirements-index.txt` pins `ollama==0.6.5`; `doc
 Verification: `launchctl print` shows the agent running, one run, no exit; `semantic_indexer.err` is empty; the index holds 4,917 chunks from 278 sources with none stale; a probe file was indexed by the watcher 2 s after creation and its chunk removed 2 s after deletion; `scripts/query_index.py` returned `service_order` sources for a service-order question; `scripts/mcp_server.py --self-test` passed with one tool; `scripts/check_docs.py` passed. Advisory recheck on 2026-12-15: Chroma 1.5.9 is still the latest release with the same four unpatched server-side advisories, FastMCP 4.1.8 is outside every listed range, watchdog has none. The pytest suite was not run locally; no Python source changed.
 
 Remaining: Ollama.app is not a login item, so after a reboot the watcher runs but every index call fails until Ollama is started. A later `uv sync` in the primary checkout would remove the index packages again, because the untracked `pyproject.toml` does not list them. The installer still fails opaquely on a disabled label, and reconcile still keeps chunks of excluded sources; neither is changed here. The MCP tool is registered in no enabled client.
+
+## v36 - 2026-12-15 - Semantic indexer follow-up decisions
+
+Delta: 1
+
+The owner answered the four open questions of v35. The indexer meant was the Global AI Hub idle indexer (`com.global-ai-hub.idle-indexer`), not this repository's watcher; the watcher restored in v35 stays running, because the other three answers build on it.
+
+Completed on the host: deleted the untracked `pyproject.toml`, `main.py` and `uv.lock` from the primary checkout, so a `uv sync` there no longer removes the index packages; set `enabled = true` on `[mcp_servers.local_chromadb]` in `~/.codex/config.toml` (backup `~/.codex/config.toml.bak-20261215-local-chromadb`); added the LaunchAgent `com.mitch.ollama-login`, which runs `/usr/bin/open -g -a /Applications/Ollama.app` at login. A real login item was not possible without a click: macOS holds Ollama's own login item `disallowed`, and an item added through System Events is merged into that entry.
+
+Verification: `codex mcp list` shows `local_chromadb` enabled, and a stdio `tools/call` of `search_codebase` returned source chunks with `isError` false; `launchctl print` shows `com.mitch.ollama-login` ran once with exit 0 and Background Items lists it `enabled, allowed`; the watcher is still running with an empty error log. Not observed: Ollama starting after a real login or reboot.
+
+Remaining: the watcher and Ollama both start at login, and an index call made before Ollama listens on `127.0.0.1:11434` fails and is not retried until that file changes again. The idle indexer was not restarted: its checkout `~/.global-ai-hub` holds scripts and a `config.yaml` older than its own HEAD since a 2026-12-13 sync, and that needs the owner's decision in that repository.

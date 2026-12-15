@@ -365,3 +365,13 @@ Delta: 1
 Prompt:
 
 > The local indexer that's referenced in the plugin, get it back up and running.
+
+## v35 - 2026-12-15 - Semantic indexer follow-up decisions
+
+Delta: 1
+
+Prompt:
+
+> 1. I meant the idle indexer. 2. Yes. 3. Yes. 4. Yes.
+
+The four numbers answer the open questions of v34: which indexer was meant, adding Ollama to the login items, deleting the untracked `pyproject.toml`, `main.py` and `uv.lock`, and enabling the Codex `local_chromadb` MCP entry.
