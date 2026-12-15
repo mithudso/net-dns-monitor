@@ -78,3 +78,96 @@ is passed through the indexer CLI and selects that root's own .chroma_db;
 default calls remain anchored to this checkout. Root-specific source keys,
 locks and collection selection must stay aligned. Synthetic tests use fake
 collections and embedding factories; they do not validate a live index.
+
+## Proposed workspace search
+
+This is a design for a separate, opt-in developer service. The existing
+checkout tool still has its original scope. Changing the watcher root alone
+would leave both readers pointing at the checkout database. The current five
+extensions, fixed character windows and event-only updates would also miss
+content. A running watcher proves neither coverage nor query correctness.
+
+### Give each path a disposition
+
+Keep a single private, per-user catalog outside watched trees. Use SQLite in
+WAL mode for paths, revisions, jobs, symbols and FTS5. Keep vector segments
+separate and rebuildable. The CLI, keyboard search and local stdio MCP reader
+share the same catalog identity and query implementation. Readers open an
+existing catalog read-only and report missing state explicitly.
+
+* Record volume, root, worktree, relative path and stable file identity.
+  Preserve distinct aliases, path spelling and branch context. Include new
+  projects, untracked files and ignored paths in discovery. Do not follow
+  symlinks or cross mounts by default. Mark gaps when directories cannot be
+  listed. Unknown descendants cannot be counted as covered.
+* Permit source, tests, notes and screened text for exact and semantic search.
+  Split by symbols or headings, retaining line offsets. Fall back to bounded
+  token windows. Extract large files in restartable ranges. Expose partial
+  coverage until every range is committed.
+* Offer names for generated files, dependencies, ignored material, binaries
+  and unsupported formats where policy allows. Enable safe extractors and
+  content indexing per scope. Use page or cell references for documents.
+  Never execute project code during extraction.
+* Restrict secrets, private histories and denied paths before writing any
+  content, snippets or embeddings. Give restricted entries opaque identifiers
+  and reason codes. Apply both path and content rules. Restrict on uncertainty.
+  Enforce policy on every read. Keep protected scopes out of remote clients,
+  telemetry and logs. Store no raw query history by default.
+
+### Make updates recoverable
+
+1. Begin recording filesystem events before the initial walk. Commit dirty
+   paths or subtrees and the event cursor together. Replay events since the
+   start of the walk. Coalesce repeated saves by path with a maximum delay.
+   A dropped event stream, invalid cursor, wake or branch switch triggers
+   reconciliation. Periodically walk all roots in slices even without events.
+2. Claim a generation with a time-limited lease. Open relative to a trusted
+   directory without following links. Check identity and metadata before and
+   after reading. Invalidate earlier generations on change. Publish lexical
+   data first, then schedule only missing embeddings. Retry transient failures
+   with backoff. Surface persistent failures for repair.
+3. Key vector reuse by privacy scope, exact encoder input digest, extraction
+   and chunking revisions, model and tokenizer digests, prompt, pooling,
+   normalization, quantization and dimensions. Map identical chunks to all
+   allowed occurrences. Reject late completions with a generation comparison.
+   Publish durable segments before committing their catalog references.
+4. Tombstone deletes and policy exclusions immediately. Validate paths and
+   live evidence before returning results. Suppress changed hits and schedule
+   repair. Retire vector references and compact unreachable segments. An
+   unreadable subtree or offline volume hides hits and prevents deletion by
+   absence until a complete scan succeeds.
+
+### Keep search usable under load
+
+Always support paths, exact strings and identifiers without loading a model.
+Combine lexical and semantic ranks, boost exact definitions and collapse
+duplicates with expandable locations. Use an independent semantic candidate
+set so a paraphrase can match even with zero shared words. Bound memory with
+disk-backed partitions and a small change buffer. Test approximate retrieval
+against exhaustive search on a sample.
+
+Use one low-priority embedding worker with bounded inputs. Yield to searches
+and edits, reserve progress for older jobs and pause bulk work on battery,
+thermal or memory pressure, growing swap or low disk. Keep a durable backlog.
+Report the oldest pending age, coverage by mode, failures, last complete
+scan, model revision and pause reason. Preserve a manual pause across restarts.
+
+Offer keyboard navigation, plain text and structured results. Each hit carries
+the worktree, absolute path, location, match mode, revision and validated
+excerpt. Announce stale or unavailable modes in text. Restrict agents to
+explicitly allowed roots and treat returned content as untrusted.
+
+### Decide whether to adopt
+
+Start with a small disposable corpus. Compare lexical search alone with
+hybrid retrieval using compact local encoders. Use identical held-out
+queries, labeled relevant locations, and measured resource ceilings. Include
+literal errors, identifiers, concepts, cross-project lookups and empty results.
+Test save bursts, missed events, moves, deletion, policy changes, disk limits
+and termination during writes. Require no stale or restricted hits, provable
+catch-up, and an improvement in ranked results within budget.
+
+Roll out by root. Build model changes in a new generation, validate coverage
+and retrieval, then atomically switch the reader pointer. Keep the previous
+generation for rollback under current policy and freshness checks. Preserve
+the checkout reader and its data throughout the pilot.
