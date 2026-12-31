@@ -399,3 +399,9 @@ Implement that using the recommended settings.
 Delta: 1
 
 Run all of the deep optimizers on this repo, then run the repo-bootstrapper
+
+## v40 - 2026-12-31 - Network reliability roadmap
+
+Delta: 1
+
+Implement all recommendations

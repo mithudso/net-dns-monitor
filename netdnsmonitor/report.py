@@ -30,7 +30,7 @@ def build_report(
     resolution_word = (
         "inconclusive (the recheck did not confirm either way)"
         if recheck_ok is None
-        else "resolved"
+        else "resolved on a single recheck"
         if resolved
         else "unresolved"
     )
@@ -82,8 +82,8 @@ def render_markdown(report: dict) -> str:
         "# Network/DNS Incident Report",
         "",
         f"**Started:** {report['started_at']}",
-        f"**Duration:** {report['duration_seconds']:.0f}s",
-        f"**Resolved:** {'inconclusive' if report.get('recheck_ok', report['resolved']) is None else report['resolved']}",
+        f"**Diagnosis duration:** {report['duration_seconds']:.0f}s",
+        f"**Passed one recheck:** {'inconclusive' if report.get('recheck_ok', report['resolved']) is None else report['resolved']}",
         "",
         "## Classification",
         report["classification"],

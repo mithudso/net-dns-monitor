@@ -48,7 +48,7 @@ def format_notification(report: dict, report_path: Optional[str] = None) -> str:
     lines = [
         f"Net/DNS incident: {report.get('classification', 'unknown')}",
         f"Started: {report.get('started_at')}",
-        f"Duration: {report.get('duration_seconds', 0):.0f}s",
+        f"Diagnosis duration: {report.get('duration_seconds', 0):.0f}s",
         # `resolved` is only the recheck result. It is also True for an
         # UNCLASSIFIED incident, which runs no ladder, and for a blip that
         # cleared while every repair returned NEEDS_PRIVILEGE -- so it must not

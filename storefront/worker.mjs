@@ -13,6 +13,7 @@ const HOME_CSP = SECURITY["Content-Security-Policy"] +
   "; script-src https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
 const ORDER_KEY = /^[0-9a-f]{64}$/;
 const PACKAGE_KEY = /^(free|premium)\/Net-DNS-Monitor-[A-Za-z0-9.-]+\.zip$/;
+const IMAGE_KEY = /^(free|premium)\/Net-DNS-Monitor-(Free|Premium)-\d{1,6}(?:\.\d{1,6}){1,2}-[1-9]\d{0,8}\.dmg$/;
 const PUBLIC_ALIASES = new Set([
   "/", "/ads.txt", "/privacy", "/privacy/", "/site.css", "/favicon.png", "/download/free",
   "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt",
@@ -59,7 +60,9 @@ function centsFor(env) {
 }
 
 function releaseKey(value, edition) {
-  return PACKAGE_KEY.test(value ?? "") && value.startsWith(`${edition}/`) ? value : null;
+  if (typeof value !== "string" || !value.startsWith(`${edition}/`)) return null;
+  if (PACKAGE_KEY.test(value)) return value;
+  return IMAGE_KEY.exec(value)?.[2].toLowerCase() === edition ? value : null;
 }
 
 async function artifact(env, edition) {
@@ -86,6 +89,11 @@ async function home(request, env) {
   if (!asset.ok) return text("Storefront unavailable", 503);
   const cents = centsFor(env);
   let page = await asset.text();
+  for (const [name, key] of [["free", free], ["premium", premium]]) {
+    const format = key?.endsWith(".dmg") ? "MAC APP · macOS 26+" : "SOURCE ZIP · Python 3.13";
+    page = page.replace(`data-${name}-format>DIRECT DOWNLOAD`,
+      `data-${name}-format>${key ? format : "DIRECT DOWNLOAD"}`);
+  }
   if (free) {
     page = page.replace('data-free href="#editions"', 'data-free href="/download/free"')
       .replace('<span class="small">Download temporarily unavailable.</span>',
@@ -214,10 +222,16 @@ async function stripeWebhook(request, env, fetcher) {
   return text("OK", 200);
 }
 
-function showOrder(key, order) {
+function showOrder(key, order, current) {
   if (order.state === "paid") {
+    const extra = current && current !== order.release_key
+      ? '<button class="button outline" type="submit" name="current" value="yes">Download current Premium app</button>'
+      : "";
+    const hint = current || order.release_key.endsWith(".dmg")
+      ? "<p>For in-app updates, save the 64 characters after <code>key=</code> in this page’s address as your Premium order key in Credentials. Keep this key private.</p>"
+      : "";
     return orderPage("Your Premium download", "<p>Payment confirmed. Save this private page’s address to download again.</p>" +
-      `<form method="post" action="/download/premium"><input type="hidden" name="key" value="${escape(key)}"><button class="button primary" type="submit">Download Premium</button></form>`);
+      `<form method="post" action="/download/premium"><input type="hidden" name="key" value="${escape(key)}"><button class="button primary" type="submit">Download Premium</button> ${extra}</form>${hint}`);
   }
   if (order.state === "revoked") return orderPage("Download unavailable", "<p>This payment was reversed.</p>", 403);
   return orderPage("Payment pending", `<p>Once Stripe confirms your payment, your download will appear here.</p><p><a href="/order?key=${key}">Check again</a></p>`);
@@ -234,7 +248,9 @@ async function readOrder(env, fetcher, key) {
       order = await findOrder(env, order.access_hash);
     }
   }
-  return showOrder(key, order);
+  const current = order.state === "paid" && env.PREMIUM_RELEASE?.endsWith(".dmg")
+    ? await availableOffer(env, "premium") : null;
+  return showOrder(key, order, current);
 }
 
 async function download(request, env, key, premium) {
@@ -243,7 +259,7 @@ async function download(request, env, key, premium) {
   if (!object) return text("Download unavailable", 404);
   const headers = {
     ...SECURITY,
-    "Content-Type": "application/zip",
+    "Content-Type": key.endsWith(".dmg") ? "application/x-apple-diskimage" : "application/zip",
     "Content-Disposition": `attachment; filename="${key.split("/").at(-1)}"`,
     "Content-Length": String(object.size),
     "Cache-Control": premium ? NO_STORE : "public, max-age=300",
@@ -252,12 +268,45 @@ async function download(request, env, key, premium) {
   return new Response(object.body ?? null, { headers });
 }
 
-async function premiumDownload(request, env) {
-  const key = (await request.formData()).get("key");
-  if (!ORDER_KEY.test(key ?? "")) return text("Payment required", 403);
+async function paidOrder(env, key) {
+  if (typeof key !== "string" || !ORDER_KEY.test(key)) return null;
   const order = await findOrder(env, await accessHash(key));
-  if (order?.provider !== "stripe" || order.state !== "paid") return text("Payment required", 403);
-  return download(request, env, releaseKey(order.release_key, "premium"), true);
+  return order?.provider === "stripe" && order.state === "paid" ? order : null;
+}
+
+function currentImage(env, edition) {
+  const key = releaseKey(env[`${edition.toUpperCase()}_RELEASE`], edition);
+  return key?.endsWith(".dmg") ? key : null;
+}
+
+async function premiumDownload(request, env) {
+  const form = await request.formData();
+  const order = await paidOrder(env, form.get("key"));
+  if (!order) return text("Payment required", 403);
+  // Keep the purchased artifact pinned, even after a new release.
+  const release = form.get("current") === "yes"
+    ? currentImage(env, "premium") : releaseKey(order.release_key, "premium");
+  return download(request, env, release, true);
+}
+
+async function updateInfo(request, env, edition) {
+  const image = currentImage(env, edition);
+  if (!image) return text("No direct update", 404);
+  // Only the publisher's display metadata is public. The bucket and
+  // Premium image stay private, with no caller-controlled object keys.
+  const key = image + ".json";
+  const item = request.method === "HEAD" ? await env.RELEASES.head(key) : await env.RELEASES.get(key);
+  if (!item || item.size > 32768) return text("No direct update", 404);
+  return new Response(item.body ?? null, {
+    headers: { ...SECURITY, "Content-Type": "application/json", "Cache-Control": NO_STORE,
+      "X-Robots-Tag": "noindex" },
+  });
+}
+
+async function premiumUpdate(request, env) {
+  const key = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  if (!await paidOrder(env, key)) return text("Payment required", 403);
+  return download(request, env, currentImage(env, "premium"), true);
 }
 
 export function handler(fetcher = fetch) {
@@ -305,6 +354,16 @@ export function handler(fetcher = fetch) {
             headers.set("Cache-Control", "public, max-age=0, must-revalidate, no-transform");
             return new Response(asset.body, { status: asset.status, headers });
           }
+          break;
+        case "/updates/free":
+        case "/updates/premium":
+          if (read) return await updateInfo(request, env, url.pathname.split("/")[2]);
+          break;
+        case "/updates/free/download":
+          if (read) return await download(request, env, currentImage(env, "free"), false);
+          break;
+        case "/updates/premium/download":
+          if (read) return await premiumUpdate(request, env);
           break;
         case "/download/free":
           if (read) return await download(request, env, releaseKey(env.FREE_RELEASE, "free"), false);

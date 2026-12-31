@@ -1,7 +1,8 @@
 """Where the application's credentials come from.
 
 The direct-download build reads ANTHROPIC_API_KEY, SLACK_WEBHOOK_URL,
-SMTP_PASSWORD and FLEET_MACHINE_KEY from the environment, which is set when the app is run directly
+SMTP_PASSWORD, FLEET_MACHINE_KEY, NETDNS_PEER_KEY and NETDNS_PREMIUM_ORDER_KEY
+from the environment, which is set when the app is run directly
 from a shell that exports them (python -m netdnsmonitor.app, or the CLI).
 scripts/start.sh launches it through `open -n`, which does not pass the shell's
 environment on. A Mac App Store build is launched by LaunchServices inside the
@@ -28,13 +29,21 @@ import os
 from collections.abc import Mapping
 from typing import Callable, Optional, Protocol
 
-NAMES = ("ANTHROPIC_API_KEY", "SLACK_WEBHOOK_URL", "SMTP_PASSWORD", "FLEET_MACHINE_KEY")
+NAMES = (
+    "ANTHROPIC_API_KEY",
+    "SLACK_WEBHOOK_URL",
+    "SMTP_PASSWORD",
+    "FLEET_MACHINE_KEY",
+    "NETDNS_PEER_KEY",
+    "NETDNS_PREMIUM_ORDER_KEY",
+)
 
 # One Keychain service for the app; the credential name is the account.
 SERVICE = "com.net-dns-monitor.credentials"
 
 ERR_SEC_ITEM_NOT_FOUND = -25300
 ERR_SEC_DUPLICATE_ITEM = -25299
+ERR_SEC_NOT_AVAILABLE = -25291
 
 
 class KeychainBackend(Protocol):
@@ -152,19 +161,28 @@ class CredentialStore:
         # inside app construction, where an exception kills the launch.
         self._read_status.pop(name, None)
         backend = self._keychain()
+        # A failed peer key lookup cannot silently change the wire protocol.
         if backend is None:
+            if name == "NETDNS_PEER_KEY" and self._factory is not None:
+                self._read_status[name] = ERR_SEC_NOT_AVAILABLE
             return None
         try:
             status, value = backend.read(name)
         except Exception:  # noqa: BLE001 - a failed lookup is "not set", never a crash
+            if name == "NETDNS_PEER_KEY":
+                self._read_status[name] = ERR_SEC_NOT_AVAILABLE
             return None
         if status not in (0, ERR_SEC_ITEM_NOT_FOUND):
             self._read_status[name] = status
+        if name == "NETDNS_PEER_KEY" and status == 0 and not value:
+            self._read_status[name] = ERR_SEC_NOT_AVAILABLE
         if status != 0 or not value:
             return None
         try:
             return value.decode("utf-8")
         except UnicodeDecodeError:
+            if name == "NETDNS_PEER_KEY":
+                self._read_status[name] = ERR_SEC_NOT_AVAILABLE
             return None
 
     def read_problem(self, name: str) -> Optional[int]:

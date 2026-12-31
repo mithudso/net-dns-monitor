@@ -4,6 +4,15 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
+Open **Overview** to see what failed, when the last measurement arrived and
+what to try next. **Check setup** tests the configured targets without
+triggering repairs. **History** lets you search interruptions, compare periods
+and preview a private summary before exporting. **Diagnostics** retains the
+manual tools and detailed readings.
+
+- [Read an incident, configure recovery and compare peers](docs/RELIABILITY.md)
+- [Build and verify direct Free and Premium disk images](docs/DIRECT_RELEASE.md)
+
 ## Honest scope
 
 This app can genuinely fix a small set of local problems and diagnose a
@@ -187,7 +196,7 @@ silently, using the same authorization right — but that is a prior, not proof.
 
 ## Setup
 
-Requires Python 3.13 or newer. CI tests 3.13 only, and `constraints.txt` was frozen
+Building from source requires Python 3.13 or newer. CI tests 3.13 only, and `constraints.txt` was frozen
 from it. `scripts/start.sh` and `scripts/install.sh` refuse anything older.
 
 `./scripts/install.sh` does every step below, builds the `.app` bundle and installs
@@ -498,7 +507,7 @@ When an outage starts, peers are probed immediately and their own
 
 | What we see | What the peer sees | Verdict |
 | --- | --- | --- |
-| no internet | *no peer answers at all* | **this machine** -- our own link |
+| no internet | *no peer answers at all* | **uncertain** · a peer may be asleep or this Mac may have lost its link |
 | no internet | peer is fine | **this machine** -- route, firewall, VPN or interface |
 | no internet | peer also has none | **upstream** -- router, modem or ISP |
 | DNS only | peer resolves fine | **DNS on this machine** -- resolver, cache, `/etc/resolver` |
@@ -548,9 +557,11 @@ switched off needs nothing to notice it left:
 | `other` | known, but longer ago than that -- kept as history |
 
 All three are written to `peer_record_path` (default `peers.json`) and shown in
-the dashboard. That file is read back at startup, which is what lets a fresh
-process probe the hosts it knew about last run rather than waiting for one of
-them to announce.
+the dashboard. Unsigned discovery reloads the previous record. With a shared peer key,
+the app starts a fresh registry and verifies each message. Use the same
+key on all participating Macs and enable `peer_require_auth` to refuse
+discovery without a key. Signing authenticates group membership. It does
+not hide broadcast contents or establish that a diagnosis is correct.
 
 **What this discloses:** any host on the same LAN can learn this machine's
 hostname and whether its network is currently healthy. That is the feature, but
@@ -558,8 +569,8 @@ it is a disclosure, so `peer_discovery_enabled: false` opens no socket and
 broadcasts nothing. Incoming datagrams are size-capped, JSON-only,
 protocol-tagged, and every string is truncated and stripped of control
 characters; nothing from a packet is ever used as a path, a command, or an
-argument. There is no leader, no shared state, and no remote commands -- a peer
-can learn another peer's hostname and status and nothing else.
+argument. There is no leader, no shared state, and no remote commands -- peers
+can see hostnames, addresses, health status and reachability readings.
 
 ## Ping heartbeat and network-failed alert
 
@@ -655,13 +666,13 @@ Every incident produces a timestamped `.json` (machine-readable) and `.md`
 `~/Library/Application Support/net-dns-monitor/reports/`). Each report is
 self-contained: classification, probe results, log excerpts, every ladder
 step attempted and its outcome, the repair outcome, the recheck result, and
-the Claude escalation response if one occurred. Hand the `.md` file to IT.
+the Claude escalation response if one occurred. Keep the full report private. Use History → Preview to prepare a summary for IT.
 
 ## Resolution monitor
 
 Independent of incident detection, every `resolution_interval_seconds`
-(default 300 = 5 minutes) the app re-resolves **every domain that has ever
-stalled on this machine**, in parallel, and appends the outcome to
+(default 300 = 5 minutes) the app checks its configured anchors and each
+previously stalled domain, in parallel, and appends the outcome to
 `resolution_log_path` (default:
 `~/Library/Application Support/net-dns-monitor/resolution-log.jsonl`) as one
 JSON object per line: `domain`, `resolved`, `error`, `elapsed_seconds`,

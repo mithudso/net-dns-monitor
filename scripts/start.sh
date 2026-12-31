@@ -133,26 +133,19 @@ if config["resolution_batch_deadline_seconds"] >= config["resolution_interval_se
         "rather than stacked, so this costs coverage, not stability. Lower the deadline."
     )
 
-# The retry list is read from the resolution log, and the only writer of that
-# log is the job that consumes the list -- so an absent log cannot bootstrap
-# itself. Worth saying at launch rather than leaving the user to wonder why
-# nothing is ever appended. See HOWTO.md "The monitor needs a seeded log".
+# The batch starts with past stalls and also includes configured anchors.
+from netdnsmonitor.app import anchor_domains
 from netdnsmonitor.stall_log import select_stalled_domains
 
 stalled = select_stalled_domains(
     config["resolution_log_path"], stall_seconds=config["resolution_stall_seconds"]
 )
-if stalled:
-    print(f"OK   resolution monitor will re-check {len(stalled)} ever-stalled domain(s)")
+names = set(stalled).union(anchor_domains(config))
+if names:
+    print(f"OK   resolution monitor will check {len(names)} distinct name(s), including {len(stalled)} past stalls")
 else:
-    print(
-        "WARN no stalled domains found in "
-        f"{config['resolution_log_path']} -- the resolution monitor will be a no-op. "
-        "It reads that log to decide what to retry, and it is also the only thing that "
-        "writes it, so an empty log stays empty. See HOWTO.md "
-        '"The monitor needs a seeded log".'
-    )
-if not config["domains"]:
+    print("WARN resolution monitor has no configured anchors or past stalls to check")
+if not config["domains"] and config["control_domain"]:
     print(f"OK   DNS checks use the control domain. Add optional domains in {config_file}.")
 PYEOF
 

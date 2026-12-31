@@ -1,14 +1,8 @@
-"""A real window: current network statistics, the settings in force, and
-buttons that run each troubleshooting step by hand.
+"""Native dashboard for current readings, incident history and diagnostics.
 
-Until now the only UI was the status-item title and a two-item dropdown. That
-left no way to see anything beyond a one-line summary, and no way to *do*
-anything on purpose -- the ladder only ran when the anti-flap gate decided to
-run it.
-
-The content is split from the window on purpose, the same way status.py is split
-from app.py: `dashboard_sections` and `render_dashboard_text` are pure and
-tested without AppKit, and `DashboardWindow` only draws what they return.
+The controller supplies observations and owns all actions. DashboardPages
+handles navigation and layout. The diagnostic text formatters below can also
+run without AppKit.
 
 Four AppKit details that each break this outright if missed:
 
@@ -37,6 +31,7 @@ from typing import Callable, Optional
 
 from netdnsmonitor import ui_style
 from netdnsmonitor.graphs import format_bits
+from netdnsmonitor.overview import DashboardPages
 from netdnsmonitor.peers import BUCKETS
 from netdnsmonitor.status import resolution_counts
 from netdnsmonitor.ui_catalog import (
@@ -484,6 +479,14 @@ class DashboardWindow:
         self.log_column = log_column
 
         rect = AppKit.NSMakeRect(0, 0, window_width(log_column), WINDOW_HEIGHT)
+        # Keep the diagnostic canvas intact. The viewport can be shorter than
+        # its document, including at first launch on a small display.
+        screen = AppKit.NSScreen.mainScreen()
+        viewport = AppKit.NSMakeRect(0, 0, rect.size.width, WINDOW_HEIGHT)
+        if screen is not None:
+            visible = screen.visibleFrame().size
+            viewport.size.width = min(visible.width, rect.size.width)
+            viewport.size.height = min(visible.height - 48, WINDOW_HEIGHT)
         style = (
             AppKit.NSWindowStyleMaskTitled
             | AppKit.NSWindowStyleMaskClosable
@@ -491,15 +494,16 @@ class DashboardWindow:
             | AppKit.NSWindowStyleMaskResizable
         )
         self.window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            rect, style, AppKit.NSBackingStoreBuffered, False
+            viewport, style, AppKit.NSBackingStoreBuffered, False
         )
+        self.window.setContentMinSize_((560, 360))
         self.window.setTitle_(WINDOW_TITLE)
         # Closing must hide the window, not deallocate it -- the next open would
         # otherwise touch freed memory.
         self.window.setReleasedWhenClosed_(False)
         self.window.center()
 
-        content = self.window.contentView()
+        content = AppKit.NSView.alloc().initWithFrame_(rect)
 
         self.stats_view = _text_view(
             AppKit,
@@ -537,6 +541,30 @@ class DashboardWindow:
         ui_style.tip(self.output_view, CONTROL_TIPS["output"])
         for field, view in self.graph_views.items():
             ui_style.tip(view, CONTROL_TIPS[f"graph_{field}"])
+        self.stats_view.setAccessibilityLabel_("Network readings and monitor settings")
+        self.output_view.setAccessibilityLabel_("Diagnostic output")
+        for title, field, *_ in GRAPH_KINDS:
+            self.graph_views[field].setAccessibilityLabel_(title)
+        if log_column:
+            self.log_search_field.setAccessibilityLabel_("Search the system log")
+            self.log_view.setAccessibilityLabel_("Filtered system log")
+        outer = self.window.contentView()
+        bounds = outer.bounds().size
+        parent = AppKit.NSView.alloc().initWithFrame_(
+            AppKit.NSMakeRect(MARGIN, 0, bounds.width - 2 * MARGIN, bounds.height)
+        )
+        parent.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
+        outer.addSubview_(parent)
+        self.pages = DashboardPages(
+            parent,
+            self._target,
+            content,
+            _text_view,
+            "open_settings" in self.action_controls,
+            log_column,
+            MARGIN,
+            LEFT_WIDTH,
+        )
         # Last, so every control above is already in place when the material goes behind.
         self.glass_kind = ui_style.apply_window_glass(AppKit, self.window)
 
@@ -728,15 +756,42 @@ class DashboardWindow:
         if not identifier:
             return
         try:
-            self.on_action(str(identifier))
+            action = self.pages.action(str(identifier))
+            if action is not None:
+                self.on_action(action)
         except Exception as exc:  # noqa: BLE001 - never raise into AppKit
             # Escaping here unwinds through PyObjC into AppKit and the click looks
             # like it did nothing at all. Class name only, for the reason in
             # _report_action_failure.
             _report_action_failure(str(identifier), exc)
             self.append_output(f"{identifier} raised {type(exc).__name__}; see the app log.\n")
+            if str(identifier).startswith("history_"):
+                self.set_overview(
+                    {
+                        "history_status": f"Could not complete the request ({type(exc).__name__}). Try Refresh.",
+                        "preview": None,
+                    }
+                )
+            elif self.current_page == "overview" and str(identifier) in self.pages.buttons:
+                self.set_overview(
+                    {"setup": f"Action failed ({type(exc).__name__}). Check Diagnostics."}
+                )
 
     # --- what App calls ----------------------------------------------------
+
+    @property
+    def current_page(self) -> str:
+        return self.pages.page
+
+    def show_page(self, page: str) -> None:
+        self.pages.show_page(page)
+
+    def set_overview(self, data: dict) -> None:
+        """Apply a partial, main-thread update without resetting the active page."""
+        self.pages.set_overview(data)
+
+    def history_filters(self) -> tuple[str, str]:
+        return self.pages.history_filters()
 
     def show(self, activate: bool = True):
         """Order the window front. `activate` decides whether to steal focus.

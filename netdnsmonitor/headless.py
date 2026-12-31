@@ -121,7 +121,11 @@ class HeadlessMonitor:
         if report is not None:
             self._on_incident(report)
         elif self.failover is not None and self.failback_enabled:
-            self.failover.attempt_failback()
+            policy = getattr(self.state_machine, "policy", None)
+            if (policy is None or policy.allow_failback()) and not getattr(
+                self.state_machine, "monitor_error", None
+            ):
+                self.failover.attempt_failback()
 
     def _on_incident(self, report: dict) -> None:
         # Before anything that can fail: the gate offers this edge once.
@@ -129,7 +133,7 @@ class HeadlessMonitor:
             "classification": report.get("classification", "unknown"),
             "started_at": report.get("started_at", ""),
             "steps": list(report.get("ladder_results") or []),
-            "since": self.now_fn(),
+            "since": self.now_fn() - max(0, report.get("duration_seconds", 0)),
         }
         if self.reporter is not None:
             self.reporter.incident(report)
@@ -157,10 +161,18 @@ class HeadlessMonitor:
         self._last_state = state
         if was == "incident" and state != "incident" and self._open is not None:
             opened, self._open = self._open, None
+            duration = max(0, self.now_fn() - opened["since"])
+            if self.config.get("recovery_notifications") and self.notifier is not None:
+                threading.Thread(
+                    target=self._notify,
+                    args=(f"Network checks recovered after {duration:.0f} observed seconds.",),
+                    name="headless-recovered",
+                    daemon=True,
+                ).start()
             if self.reporter is not None:
                 self.reporter.resolved(
                     opened["classification"],
-                    self.now_fn() - opened["since"],
+                    duration,
                     opened["steps"],
                     occurred_at=datetime.fromtimestamp(
                         self.wall_now_fn(), timezone.utc

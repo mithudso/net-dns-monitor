@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Assemble the two direct-download source packages for local macOS setup."""
+"""Build direct Free and Premium source ZIPs or self-contained macOS disk images."""
 
 import argparse
 import ast
 import hashlib
+import json
+import os
+import plistlib
+import re
 import stat
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.appstore import build_appstore as mac  # noqa: E402
 
 RELEASE_FILES = (
     "LICENSE",
@@ -129,7 +137,294 @@ def build(output: Path) -> None:
         print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}")
 
 
-if __name__ == "__main__":
+def check_release_identity(identity: str, identities: str) -> str:
+    match = re.fullmatch(r"Developer ID Application: .+ \(([A-Z0-9]{10})\)", identity)
+    if not match or f'"{identity}"' not in identities:
+        raise SystemExit("A valid Developer ID Application signing identity is required.")
+    return match.group(1)
+
+
+def notarize(upload: Path, artifact: Path, profile: str) -> None:
+    result = subprocess.run(
+        [
+            "xcrun",
+            "notarytool",
+            "submit",
+            upload,
+            "--keychain-profile",
+            profile,
+            "--wait",
+            "--output-format",
+            "json",
+        ],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    if json.loads(result.stdout).get("status") != "Accepted":
+        raise SystemExit(f"Apple did not accept {artifact.name}. Do not distribute.")
+    mac.run(["xcrun", "stapler", "staple", artifact])
+    mac.run(["xcrun", "stapler", "validate", artifact])
+
+
+def sign(path: Path, identity: str, identifier: str | None = None) -> None:
+    args = ["codesign", "--force", "--sign", identity]
+    if identity != "-":
+        args += ["--timestamp"]
+    if identifier:
+        args += ["--identifier", identifier]
+    elif identity != "-":
+        # Ad-hoc signatures have no Team ID, so hardened library validation
+        # cannot match the bundled interpreter to its extension modules.
+        args += ["--options", "runtime"]
+    mac.run([*args, path])
+
+
+def stage_source(folder: Path, inputs: dict[str, bytes], name: str) -> None:
+    # Never edit the checkout stamp, even momentarily. Separate stages also
+    # prevent py2app from reusing an old edition's module or bytecode cache.
+    for relative, content in inputs.items():
+        target = folder / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    stamp = "free" if name == "Free" else "direct"
+    (folder / EDITION_FILE).write_text(f"EDITION = {stamp!r}\n")
+
+
+def check_edition(app: Path, name: str) -> None:
+    lib = next((app / "Contents/Resources/lib").glob("python3.*"))
+    package = lib / "netdnsmonitor"
+    expected = "free" if name == "Free" else "direct"
+    if (package / "_direct_edition.py").read_text() != f"EDITION = {expected!r}\n":
+        raise SystemExit("Unexpected edition stamp in direct build.")
+    if not (package / "updates.py").is_file():
+        raise SystemExit("Missing direct updater. Check the tracked application inputs.")
+    mac.import_smoke_test(app, omitted=())
+    paths = [*lib.parent.glob("python3*.zip"), lib, lib / "lib-dynload"]
+    with tempfile.TemporaryDirectory() as home:
+        code = (
+            "import ssl; from netdnsmonitor import distribution, updates; "
+            f"assert distribution.detect({{}}).distribution == {expected!r}; "
+            f"assert updates.__file__.startswith({str(package)!r}); "
+            "assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0"
+        )
+        mac.run(
+            [app / "Contents/MacOS/python", "-S", "-B", "-c", code],
+            cwd=home,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": home,
+                "PYTHONPATH": os.pathsep.join(map(str, paths)),
+            },
+        )
+
+
+def build_image(
+    stage: Path,
+    name: str,
+    args: argparse.Namespace,
+    team: str,
+    notes: str,
+    inputs: dict[str, bytes],
+    icon: Path,
+) -> None:
+    from netdnsmonitor import updates
+
+    edition = name.lower()
+    identifier = f"com.net-dns-monitor.{edition}"
+    source = stage / "source"
+    stage_source(source, inputs, name)
+    dist = stage / "dist"
+    env = {
+        **os.environ,
+        "NETDNS_BUILD": "direct",
+        "NETDNS_EDITION": edition,
+        "NETDNS_VERSION": args.version,
+        "NETDNS_BUILD_NUMBER": str(args.build_number),
+        "NETDNS_BUNDLE_ID": identifier,
+        "NETDNS_TEAM_ID": team,
+        "NETDNS_ICON": str(icon),
+    }
+    env.pop("PYTHONPATH", None)
+    mac.run(
+        [sys.executable, "setup.py", "py2app", "--dist-dir", dist, "--bdist-base", stage / "bdist"],
+        env=env,
+        cwd=source,
+    )
+    app = dist / updates.APP_NAME
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if (info.get("CFBundleIdentifier"), info.get("NDMEdition"), info.get("NDMTeamIdentifier")) != (
+        identifier,
+        edition,
+        team,
+    ):
+        raise SystemExit("Unexpected direct build identity.")
+    floor = mac.minimum_system_version(mac.highest_minos(mac.macho_files(app)))
+    mac.rebuild_launchers(app, floor)
+    binaries = mac.macho_files(app)
+    mac.strip_external_rpaths(app, binaries)
+    problems = mac.check_linkage(app, binaries)
+    if problems:
+        raise SystemExit("External dependencies:\n" + "\n".join(problems))
+    mac.set_info_plist(app, {"LSMinimumSystemVersion": floor})
+    mac.check_privacy_manifests(app)
+    main = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    mac.run(["xattr", "-cr", app])
+    for path, _kind in mac.sign_plan(app, binaries, main):
+        sign(path, args.identity)
+    mac.run(["codesign", "--verify", "--strict", "--deep", app])
+    check_edition(app, name)
+
+    release = args.bundle == "release"
+    if release:
+        upload = stage / "app.zip"
+        mac.run(["ditto", "-c", "-k", "--keepParent", app, upload])
+        notarize(upload, app, args.notary_profile)
+        updates.verify_signature(app, team, identifier)
+    image_root = stage / "contents"
+    image_root.mkdir()
+    app.rename(image_root / app.name)
+    (image_root / "Applications").symlink_to("/Applications")
+    (image_root / "Release Notes.txt").write_text(notes + "\n")
+    (image_root / "LICENSE").write_bytes(inputs["LICENSE"])
+    stem = f"Net-DNS-Monitor-{name}-{args.version}-{args.build_number}"
+    if not release:
+        stem += "-LOCAL-ONLY"
+    image = stage / f"{stem}.dmg"
+    mac.run(
+        [
+            "hdiutil",
+            "create",
+            "-srcfolder",
+            image_root,
+            "-volname",
+            f"Net DNS Monitor {name}",
+            "-format",
+            "UDZO",
+            "-fs",
+            "HFS+",
+            image,
+        ]
+    )
+    mac.run(["hdiutil", "verify", image])
+    if release:
+        sign(image, args.identity, identifier + ".disk")
+        notarize(image, image, args.notary_profile)
+        updates.verify_signature(image, team, identifier + ".disk", disk=True)
+    # Exercise the same copy path as the updater and import from the
+    # mounted product's copy, isolated from the repository and build venv.
+    copied = stage / "copied" / updates.APP_NAME
+    copied.parent.mkdir()
+    updates.copy_image_contents(image, copied)
+    mac.run(["codesign", "--verify", "--strict", "--deep", copied])
+    check_edition(copied, name)
+    if release:
+        updates.verify_signature(copied, team, identifier)
+    if image.stat().st_size > updates.MAX_BYTES:
+        raise SystemExit("The disk image exceeds the direct updater's size limit.")
+    with image.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    ready = stage.parent / "ready"
+    if release:
+        metadata = dict(
+            edition=edition,
+            version=args.version,
+            build=args.build_number,
+            notes=notes,
+            minimum_macos=floor,
+            sha256=digest,
+        )
+        (ready / f"{image.name}.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n"
+        )
+    image.rename(ready / image.name)
+    print(f"{digest}  {image.name}")
+
+
+def build_bundles(args: argparse.Namespace) -> None:
+    from netdnsmonitor import updates
+
+    output = args.output_directory.resolve()
+    if output.exists():
+        raise SystemExit("Choose a new output directory. Existing releases are immutable.")
+    if not updates.VERSION.fullmatch(args.version) or not 0 < args.build_number < 1_000_000_000:
+        raise SystemExit(
+            "Use a numeric X.Y or X.Y.Z version and a positive build number up to nine digits."
+        )
+    release = args.bundle == "release"
+    team = ""
+    if release:
+        if not args.notary_profile or not args.notes or args.include_module:
+            raise SystemExit("Release requires --notary-profile, --notes and tracked inputs only.")
+        team = check_release_identity(
+            args.identity, mac.capture(["security", "find-identity", "-v", "-p", "codesigning"])
+        )
+        if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+            raise SystemExit("Release requires a clean checkout.")
+    elif args.identity != "-" or args.notary_profile:
+        raise SystemExit("Ad-hoc builds must not use release credentials.")
+    notes = (
+        args.notes.read_text().strip()
+        if args.notes
+        else "Ad-hoc build for local verification only."
+    )
+    if not notes or len(notes) > updates.MAX_NOTES:
+        raise SystemExit(f"Release notes must have 1–{updates.MAX_NOTES} characters.")
+    paths = set(source_paths()) | {"packaging/appstore/PrivacyInfo.xcprivacy"}
+    for module in args.include_module:
+        if not module.isidentifier():
+            raise SystemExit("Invalid ad-hoc module name.")
+        paths.add(f"netdnsmonitor/{module}.py")
+    inputs = {path: read_source(path)[0] for path in paths}
+    if "netdnsmonitor/updates.py" not in inputs:
+        raise SystemExit("Updater missing from release inputs.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".direct-", dir=output.parent) as tmp:
+        workspace = Path(tmp)
+        ready = workspace / "ready"
+        ready.mkdir()
+        icon = workspace / "AppIcon.icns"
+        mac.run([sys.executable, ROOT / "scripts/appstore/make_icon.py", icon])
+        for name in EDITIONS:
+            build_image(workspace / name, name, args, team, notes, inputs, icon)
+        ready.rename(output)
+    print(f"Completed {args.bundle} disk images in {output}")
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_directory", type=Path)
-    build(parser.parse_args().output_directory.resolve())
+    parser.add_argument(
+        "--bundle", choices=("adhoc", "release"), help="Build DMGs instead of source ZIPs"
+    )
+    parser.add_argument("--version")
+    parser.add_argument("--build-number", type=int)
+    parser.add_argument("--notes", type=Path, help="Plain text release notes")
+    parser.add_argument("--identity", default="-", help="Developer ID Application signing identity")
+    parser.add_argument("--notary-profile", help="Notarytool Keychain profile for release only")
+    parser.add_argument(
+        "--include-module",
+        action="append",
+        default=[],
+        help="Extra untracked Python module name for local builds only",
+    )
+    args = parser.parse_args()
+    if args.bundle:
+        if not args.version or not args.build_number:
+            parser.error("--bundle requires --version and --build-number")
+        build_bundles(args)
+    elif (
+        args.version
+        or args.build_number is not None
+        or args.identity != "-"
+        or args.notary_profile
+        or args.notes
+        or args.include_module
+    ):
+        parser.error("Choose --bundle adhoc or --bundle release before supplying bundle options.")
+    else:
+        build(args.output_directory.resolve())
+
+
+if __name__ == "__main__":
+    main()

@@ -7,6 +7,8 @@ ones that fail silently in a bundle. `show()` is deliberately never called: that
 would flash a window across the screen on every test run.
 """
 
+import AppKit
+
 from netdnsmonitor import ui_style
 from netdnsmonitor.dashboard import (
     ALL_ACTIONS,
@@ -316,7 +318,9 @@ def test_a_long_peer_hostname_does_not_push_every_value_off_the_window():
 def test_window_is_titled_and_sized():
     window = DashboardWindow(on_action=lambda action: None)
     assert window.window.title() == "Net-DNS-Monitor"
-    assert window.window.frame().size.width == WINDOW_WIDTH
+    visible = AppKit.NSScreen.mainScreen().visibleFrame().size
+    assert window.window.frame().size.width == min(visible.width, WINDOW_WIDTH)
+    assert window.window.frame().size.height <= visible.height
     assert WINDOW_WIDTH == LEFT_WIDTH + LOG_WIDTH + MARGIN
 
 
@@ -527,11 +531,15 @@ def test_the_console_button_is_present_and_on_screen():
     frame = holder.frame()
     assert frame.origin.y >= 0
     assert frame.origin.x >= 0
-    assert frame.origin.x + frame.size.width <= LEFT_WIDTH
+    assert (
+        frame.origin.x + frame.size.width
+        <= window.stats_view.enclosingScrollView().frame().size.width
+    )
 
 
 def test_the_log_column_stays_beside_the_left_column_not_on_top_of_it():
     window = DashboardWindow(on_action=lambda action: None)
+    window.window.setContentSize_((WINDOW_WIDTH + 24, 720))
     left_edge = window.log_view.enclosingScrollView().frame().origin.x
     stats = window.stats_view.enclosingScrollView().frame()
     assert left_edge >= stats.origin.x + stats.size.width
@@ -615,7 +623,10 @@ def test_buttons_stay_inside_the_window():
     for button in window.buttons:
         frame = button.frame()
         assert frame.origin.x >= 0
-        assert frame.origin.x + frame.size.width <= 640
+        assert (
+            frame.origin.x + frame.size.width
+            <= window.stats_view.enclosingScrollView().frame().size.width
+        )
 
 
 def test_stats_pane_is_updatable_and_read_only():

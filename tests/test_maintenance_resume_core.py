@@ -425,12 +425,33 @@ def test_probe_generation_is_captured_before_providers_finish():
     assert owner._privilege_results.get_nowait()["generation"] == 0
 
 
-def test_clean_tick_clears_detection_failure_title():
-    owner = SimpleNamespace(_tick_failures=3, title="⚪ Net/DNS: check failing", _tick=lambda: None)
-    owner._refresh_title = lambda: setattr(owner, "title", "healthy")
-    app.NetDnsMonitorApp.tick(owner)
+def test_clean_tick_clears_detection_failure_title(tmp_path):
+    owner = app.NetDnsMonitorApp(config_path=str(tmp_path / "missing.yaml"))
+
+    def broken_probe():
+        raise OSError("synthetic probe failure")
+
+    def poll():
+        before = owner.title
+        owner.schedule_poll()
+        worker = owner._poll_thread
+        worker.join(timeout=3)
+        assert not worker.is_alive()
+        # Only the main-thread drain may repaint the menu bar.
+        assert owner.title == before
+        owner._drain_polls()
+        assert owner._poll_thread is None
+
+    owner.state_machine.prober = broken_probe
+    for _ in range(owner.config["failure_threshold"]):
+        poll()
+    assert owner._tick_failures == owner.config["failure_threshold"]
+    assert owner.title == "⚪ Net/DNS: check failing"
+
+    owner.state_machine.prober = lambda: {"external_reachable": True, "dns_ok": True}
+    poll()
     assert owner._tick_failures == 0
-    assert owner.title == "healthy"
+    assert owner.title.endswith("Net/DNS: healthy")
 
 
 def test_referral_allows_next_resolver():

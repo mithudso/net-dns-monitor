@@ -154,6 +154,8 @@ def test_describe_reports_presence_and_never_the_value():
         "SLACK_WEBHOOK_URL": "set (Keychain)",
         "SMTP_PASSWORD": "not set",
         "FLEET_MACHINE_KEY": "not set",
+        "NETDNS_PEER_KEY": "not set",
+        "NETDNS_PREMIUM_ORDER_KEY": "not set",
     }
     assert "secret" not in str(described)
 
@@ -279,3 +281,15 @@ def test_delete_with_a_nonzero_status_reports_it():
             return -25293
 
     assert _store(Kc()).delete("SMTP_PASSWORD") == "failed: Keychain returned OSStatus -25293"
+
+
+def test_keychain_error_cannot_be_treated_as_consent_to_unsigned_peers():
+    def inaccessible():
+        raise RuntimeError("denied")
+
+    creds = CredentialStore(env={}, backend_factory=inaccessible)
+    assert creds.get("NETDNS_PEER_KEY") is None
+    assert creds.read_problem("NETDNS_PEER_KEY")
+    creds, _ = store(keychain=FakeKeychain({"NETDNS_PEER_KEY": b"\xff"}))
+    assert creds.get("NETDNS_PEER_KEY") is None
+    assert creds.read_problem("NETDNS_PEER_KEY")

@@ -63,12 +63,13 @@ report, because someone will act on it.
    environment, then the Keychain (`credentials.py`), never `config.yaml`. Error paths
    return a status code, an OSStatus number or an exception *class name* — never the
    exception message from an auth failure.
-5. **Nothing may raise out of a tick.** `tick()` is a rumps timer callback. rumps 0.4.0
+5. **Nothing may raise out of a tick.** The timer calls `schedule_poll()`. rumps 0.4.0
    catches an exception in a timer or menu callback, so the timer survives. The rest of
    that tick does not run: the title repaint, the gate-recovery note, and on the
    healthy→incident edge the saved report, the alert and the forensic DOWN. The gate
-   offers that edge once, so the incident is never reported. `tick()` wraps `_tick()`,
-   and the recovery path is wrapped too. Anything called from a tick must fail as data.
+   offers that edge once. Keep one outstanding worker and deliver the result via
+   `_drain_polls()`. Both the synchronous check and the timer use `_complete_poll()`.
+   Anything called from a tick must fail as data.
 6. **Every outbound path is redacted; the on-disk report is not.** `sensitive_strings`
    is applied to the LLM bundle and to the notification text. The report keeps raw probe
    results and log excerpts because it stays on the machine — so never copy report
@@ -99,7 +100,7 @@ report, because someone will act on it.
 ## Commands — before you claim a change works
 
 ```bash
-ruff check . && ruff format --check . && python3 -m pytest -q   # 3249 tests, offline
+ruff check . && ruff format --check . && python3 -m pytest -q   # 3419 tests, offline
 ```
 
 CI also checks the documentation, runs the separate DevSearch suite on
