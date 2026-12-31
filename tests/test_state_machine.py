@@ -96,7 +96,7 @@ def test_incident_still_failing_after_repair_escalates():
     assert len(escalate.received_bundles) == 1
 
 
-def test_unclassified_probe_result_escalates_without_a_ladder():
+def test_missing_measurements_report_monitor_fault_without_network_escalation():
     escalator = FakeEscalator()
     sm, prober, repair, escalate = make_sm(
         [
@@ -108,9 +108,10 @@ def test_unclassified_probe_result_escalates_without_a_ladder():
     )
     sm.tick()
     report = sm.tick()
-    assert report["classification"] == "unclassified"
+    assert report is None
+    assert sm.monitor_error == "No measurements returned"
     assert repair.executed_steps == []
-    assert report["escalation"] == {"analysis": "fake llm response"}
+    assert escalate.received_bundles == []
 
 
 def test_a_half_probed_healthy_reading_is_not_counted_as_a_failure():
@@ -147,8 +148,7 @@ def test_a_half_probed_failing_reading_still_counts_as_a_failure():
 def test_a_half_probed_healthy_recheck_does_not_escalate():
     """The same rule on the recheck: a (True, None) reading after the ladder
     is evidence of nothing, so it can neither claim the incident resolved nor
-    justify a paid escalation. A (None, None) recheck still escalates -- see
-    the test above.
+    justify a paid escalation. A blank recheck is inconclusive too.
     """
     escalator = FakeEscalator()
     sm, prober, repair, escalate = make_sm(

@@ -8,7 +8,7 @@ Run `node --test storefront/worker.test.mjs` from the repository root using Node
 
 ## Release and deployment
 
-1. Build the Free and Premium ZIP archives with `scripts/build_direct_release.py`. Verify both archives on Apple silicon and retain their SHA-256 digests. Upload each to the matching `free/` or `premium/` prefix in `netdnsmonitor-downloads`. Leave both public R2 access methods disabled. Set `FREE_RELEASE` and `PREMIUM_RELEASE` in `wrangler.jsonc` to their exact object keys.
+1. Build the Free and Premium ZIP archives with `scripts/build_direct_release.py`, or follow the [direct Mac release guide](../docs/DIRECT_RELEASE.md) for signed disk images and update manifests. Verify both archives on Apple silicon and retain their SHA-256 digests. Upload each to the matching `free/` or `premium/` prefix in `netdnsmonitor-downloads`. Leave both public R2 access methods disabled. Set `FREE_RELEASE` and `PREMIUM_RELEASE` in `wrangler.jsonc` to their exact object keys.
 2. Apply the D1 migrations with `npx --yes wrangler@4.164.0 d1 migrations apply netdnsmonitor-orders --remote` from this directory. Deploy with `npx --yes wrangler@4.164.0 deploy` from the same directory. Configure payment secrets through the Cloudflare dashboard or Wrangler secret input. Keep secret values out of Git and command arguments.
 3. Download Free from the live storefront and compare its SHA-256 with the release digest. Verify that an unknown order key and direct GET to the Premium route do not serve the archive. Add the Apple listing URL only after the public store lookup finds the shipped app.
 

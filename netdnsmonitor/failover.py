@@ -620,6 +620,30 @@ class NetworkFailover:
         finally:
             self._lock.release()
 
+    def rollback(self, expected: tuple[str, ...]) -> str:
+        """Restore only the recorded order the user just reviewed."""
+        if not self._lock.acquire(blocking=False):
+            return self._lock.error or _BUSY
+        try:
+            self.store.refresh()
+            recorded = self.store.original_order
+            if not recorded or tuple(recorded) != expected:
+                return "The saved order changed. Nothing restored."
+            services = self._list_services()
+            if not services or sorted(s.name for s in services) != sorted(recorded):
+                return "The available services changed. Nothing restored."
+            enabled = {s.name for s in services if s.enabled}
+            head = next((name for name in recorded if name in enabled), None)
+            if (
+                head is None
+                or head in self.backup_services
+                or self.preferred_service not in enabled
+            ):
+                return "The original order has no usable preferred route. Nothing restored."
+            return self._do_failback(services)
+        finally:
+            self._lock.release()
+
     def _switch_now(self, target: str, service: Optional[str]) -> str:
         services = self._list_services()
         if not services:

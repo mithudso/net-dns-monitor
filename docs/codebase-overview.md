@@ -13,6 +13,9 @@ and documentation entries were refreshed on 2026-12-30. This update does not est
 that every module description or historical call-site anchor was revalidated.
 `docs/high_signal_file_index.json` holds the same marks in machine-readable form.
 
+See the [dashboard guide](RELIABILITY.md) for symptom interpretation and the
+[direct release guide](DIRECT_RELEASE.md) for self-contained builds.
+
 ## Root
 
 | File | Mark | What it is |
@@ -102,6 +105,14 @@ a real default.
 | `resolution_prober.py` | | Resolves a batch of domains in parallel under one deadline. |
 | `router_window.py` | | The Router Management Console window. |
 | `settings_window.py` | | Scrollable Settings form, accessibility labels and `save_config`. |
+| `incident_history.py` | | Join local reports to episodes and produce a separate shareable preview. |
+| `insights.py` | | Compare incidents and optionally explain measurements with a local model. |
+| `overview.py` | | Native navigation, network map and searchable history. |
+| `performance.py` | | Learn per-network baselines and report sustained changes. |
+| `performance_probe.py` | | Optional local wireless and active connectivity checks. |
+| `recovery.py` | | Enforce recovery policy and one-step approvals. |
+| `reliability.py` | | Coordinate workers and deliver results to the desktop. |
+| `updates.py` | | Verify and stage signed direct edition updates. |
 | `stall_log.py` | | Picks every domain that has ever stalled from the resolution log. |
 | `system_log.py` | | The dashboard's unified-log reader, parser and buffer. |
 | `throughput.py` | | Per-interface HTTPS speed test pinned with `IP_BOUND_IF`. |
@@ -109,7 +120,7 @@ a real default.
 ## `tests/`
 
 Plain pytest functions with injected fakes. The suite runs offline;
-`docs/TESTING.md` has the commands and the count (`3249`).
+`docs/TESTING.md` has the commands and the count (`3419`).
 
 `tests/conftest.py` (high) holds four autouse fixtures. Each one keeps every
 test away from something real:

@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3249 tests; the whole decision surface
+python3 -m pytest -q          # 3419 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3249 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3249 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3419 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -56,6 +56,7 @@ python3 -m pytest -q          # 3249 tests; the whole decision surface
 | one-shot `service_order` + `interface_probe` | read-only failover dry run | **yes** |
 | menu bar **Switch to backup now** | **mutates system network config** — the intended live check | **yes** |
 | **failover live check** by hand (below) | **mutates system network config** | **yes** |
+| [Direct bundle builder](DIRECT_RELEASE.md) | produce and verify self-contained Free and Premium DMGs | release notarization only |
 | `scripts/appstore/build_appstore.py adhoc\|release` | build and sign the Mac App Store bundle | no |
 | `scripts/appstore/make_icon.py OUT.icns` | draw the app icon (`PREVIEW.png` for one 1024px render) | no |
 | `scripts/appstore/shoot_screenshots.py OUT_DIR` | run the store edition from source and render its windows to PNG (GUI session) | no |
@@ -195,8 +196,7 @@ the status item.
 
 **When *not* to use it.** From a script, an agent, or CI. `rumps.App().run()` starts a
 macOS run loop and **never returns** — invoke it expecting completion and you hang.
-Use the one-shot invocations below instead. It also needs a real GUI session; there is
-no headless mode.
+Use the one-shot invocations below for bounded checks. See the [fleet guide](FLEET.md) for the headless monitor.
 
 ```bash
 source .venv/bin/activate
@@ -878,7 +878,7 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3249 tests collected, with skips reported separately
+python3 -m pytest -q            # 3419 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
@@ -890,21 +890,21 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 
 | Tests | File |
 |---|---|
-| 310 | `test_config.py` |
-| 136 | `test_failover.py` |
+| 322 | `test_config.py` |
+| 138 | `test_failover.py` |
 | 129 | `test_fleet.py` |
 | 117 | `test_settings_window.py` |
 | 103 | `test_privileges.py` |
 | 84 | `test_router.py` |
 | 73 | `test_appstore_build.py` |
 | 71 | `test_remediation_scripts.py` |
+| 71 | `test_peer_net.py` |
 | 64 | `test_status.py` |
 | 64 | `test_app_appstore_wiring.py` |
 | 63 | `test_console.py` |
 | 60 | `test_dashboard.py` |
 | 60 | `test_cli_console.py` |
 | 58 | `test_maintenance_tooling_regressions.py` |
-| 56 | `test_peer_net.py` |
 | 55 | `test_app_dashboard_wiring.py` |
 | 54 | `test_peers.py` |
 | 54 | `test_cli.py` |
@@ -920,6 +920,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 41 | `test_app_failover_wiring.py` |
 | 36 | `test_dns_query.py` |
 | 35 | `test_app_log_wiring.py` |
+| 34 | `test_updates.py` |
 | 33 | `test_shell_scripts.py` |
 | 33 | `test_remediation_editor.py` |
 | 33 | `test_ping.py` |
@@ -930,8 +931,8 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 30 | `test_failover_policy.py` |
 | 30 | `test_app_audit_fixes.py` |
 | 29 | `test_notifications.py` |
+| 29 | `test_credentials.py` |
 | 29 | `test_app_ping_wiring.py` |
-| 28 | `test_credentials.py` |
 | 27 | `test_indexer_scripts.py` |
 | 27 | `test_app_router_wiring.py` |
 | 26 | `test_net_stats.py` |
@@ -947,6 +948,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 21 | `test_maintenance_resume_fleet.py` |
 | 21 | `test_app_settings_wiring.py` |
 | 21 | `test_app_privilege_wiring.py` |
+| 20 | `test_reliability.py` |
 | 19 | `test_router_scripts.py` |
 | 19 | `test_console_window.py` |
 | 19 | `test_check_docs.py` |
@@ -955,21 +957,28 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 18 | `test_mini_window.py` |
 | 17 | `test_ui_catalog.py` |
 | 17 | `test_stall_log.py` |
+| 17 | `test_performance.py` |
 | 17 | `test_dock_icon.py` |
+| 15 | `test_insights.py` |
 | 15 | `test_escalation.py` |
 | 14 | `test_ui_windows.py` |
 | 14 | `test_log_watcher.py` |
 | 14 | `test_app_notification_wiring.py` |
+| 13 | `test_direct_release.py` |
 | 13 | `test_app_console_wiring.py` |
 | 12 | `test_query_log.py` |
+| 12 | `test_performance_probe.py` |
 | 12 | `test_maintenance_app_regressions.py` |
 | 12 | `test_flap_gate.py` |
 | 11 | `test_report.py` |
 | 11 | `test_distribution.py` |
 | 11 | `test_ai_consent.py` |
+| 10 | `test_reliability_jobs.py` |
+| 10 | `test_overview.py` |
 | 10 | `test_ladder.py` |
 | 9 | `test_resolution_log.py` |
 | 9 | `test_report_storage.py` |
+| 9 | `test_incident_history.py` |
 | 9 | `test_app_status_wiring.py` |
 | 8 | `test_router_configs.py` |
 | 7 | `test_sandbox_probe.py` |
@@ -981,7 +990,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 2 | `test_maintenance_resume_safety.py` |
 | 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3249** | **total** |
+| **3419** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,

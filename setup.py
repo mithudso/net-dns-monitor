@@ -84,6 +84,19 @@ if os.environ.get("NETDNS_BUILD") == "appstore":
     if policy_url:
         # Read by the app's "Privacy Policy" menu item (Guideline 5.1.1(i)).
         PLIST["NDMPrivacyPolicyURL"] = policy_url
+elif os.environ.get("NETDNS_BUILD") == "direct":
+    # Set only by the isolated direct release builder. Local source builds
+    # and Mac App Store bundles have no update identity.
+    PLIST.update(
+        CFBundleIdentifier=os.environ["NETDNS_BUNDLE_ID"],
+        CFBundleShortVersionString=os.environ["NETDNS_VERSION"],
+        CFBundleVersion=os.environ["NETDNS_BUILD_NUMBER"],
+        NDMEdition=os.environ["NETDNS_EDITION"],
+        NDMTeamIdentifier=os.environ["NETDNS_TEAM_ID"],
+        NDMPrivacyPolicyURL="https://netdnsmonitor.com/privacy/",
+    )
+
+if os.environ.get("NETDNS_BUILD") in {"direct", "appstore"}:
     # A python-build-standalone interpreter (the only kind whose Mach-O minos is
     # low enough for macOS 26; Homebrew's is 27.0) builds zlib into the
     # executable, so `zlib.__file__` does not exist and py2app 0.28.10 raises
@@ -167,7 +180,7 @@ if os.environ.get("NETDNS_BUILD") == "appstore":
     icon = os.environ.get("NETDNS_ICON")
     if icon:
         OPTIONS["iconfile"] = icon
-    if os.environ.get("NETDNS_WITH_PROBE") == "1":
+    if os.environ.get("NETDNS_BUILD") == "appstore" and os.environ.get("NETDNS_WITH_PROBE") == "1":
         # Local sandbox testing only. build_appstore.py refuses to package a
         # bundle that contains the probe.
         OPTIONS["extra_scripts"] = ["scripts/appstore/sandbox_probe.py"]

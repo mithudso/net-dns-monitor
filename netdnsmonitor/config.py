@@ -21,6 +21,22 @@ from netdnsmonitor.classifier import Classification
 from netdnsmonitor.system_log import DEFAULT_NOISE_PATTERNS
 
 DEFAULT_CONFIG = {
+    "recovery_mode": "automatic",
+    "repair_budget": 4,
+    "repair_cooldown_seconds": 300,
+    "maintenance_window": "",
+    "recovery_notifications": True,
+    "peer_require_auth": False,
+    "performance_enabled": False,
+    "performance_active_probes": False,
+    "performance_sensitivity": 1.0,
+    "performance_baseline_rtt": True,
+    "performance_baseline_loss": True,
+    "performance_baseline_dns": True,
+    "performance_baseline_throughput": True,
+    "deferred_analysis": False,
+    "local_ai_model": "",
+    "automatic_updates": False,
     "external_targets": [["1.1.1.1", 443], ["8.8.8.8", 443]],
     "internal_targets": [],
     "domains": [],
@@ -399,6 +415,9 @@ PORT_KEYS = ("peer_port", "smtp_port", "failover_speedtest_port", "fleet_port")
 # automatic switching), so only the type is checked. A null loads as None, and
 # None reached float() inside load_config itself, or a comparison on every tick.
 NUMBER_KEYS = (
+    "performance_sensitivity",
+    "repair_budget",
+    "repair_cooldown_seconds",
     "failure_threshold",
     "success_threshold",
     "resolution_stall_seconds",
@@ -589,6 +608,43 @@ def validate_config(config: dict) -> None:
     # `failover_trigger_classifications: network` becomes a set of letters that
     # no classification matches, so failover never triggers, and a bare
     # `email_recipients` address is mailed one character at a time.
+    if config.get("recovery_mode", "automatic") not in (
+        "observe",
+        "assist",
+        "automatic",
+        "resilient",
+    ):
+        raise ConfigError(
+            "recovery_mode", "recovery_mode must be observe, assist, automatic or resilient"
+        )
+    for key in ("repair_budget", "repair_cooldown_seconds"):
+        if key in config and (type(config[key]) is not int or not 0 <= config[key] <= 86400):
+            raise ConfigError(key, f"{key} must be a whole number from 0 to 86400")
+    sensitivity = config.get("performance_sensitivity", 1.0)
+    if not _is_number(sensitivity) or not 0.5 <= sensitivity <= 2:
+        raise ConfigError(
+            "performance_sensitivity", "performance_sensitivity must be between 0.5 and 2"
+        )
+    window = config.get("maintenance_window", "")
+    clock = r"(?:[01]\d|2[0-3]):[0-5]\d"
+    if (
+        not isinstance(window, str)
+        or window
+        and (not re.fullmatch(f"{clock}-{clock}", window) or window[:5] == window[-5:])
+    ):
+        raise ConfigError(
+            "maintenance_window",
+            "maintenance_window requires different start and end times HH:MM-HH:MM",
+        )
+    model = config.get("local_ai_model", "")
+    if (
+        not isinstance(model, str)
+        or not re.fullmatch(r"[A-Za-z0-9_./:-]{0,128}", model)
+        or "cloud" in model.lower()
+    ):
+        raise ConfigError(
+            "local_ai_model", "local_ai_model must name a local model without whitespace"
+        )
     for key in LIST_KEYS:
         if key in config and isinstance(config[key], str):
             raise ConfigError(
@@ -786,6 +842,9 @@ def load_config(path: str, default_overrides: Optional[Mapping[str, object]] = N
                 f"pairs, got a top-level {type(user_config).__name__}"
             )
         config.update(user_config)
+        # Preserve existing explicit failover opt-in when upgrading a pre-policy config.
+        if "recovery_mode" not in user_config and user_config.get("failover_enabled") is True:
+            config["recovery_mode"] = "resilient"
         user_keys = [k for k in user_config if isinstance(k, str)]
 
     normalize_config(config)

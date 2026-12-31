@@ -723,3 +723,33 @@ Delivery uses the maintenance/optimizer-bootstrap-20261230 branch and the
 GitHub pull request for that branch. Check the merged revision before
 resuming. Remaining follow-up includes the synchronous GUI incident path,
 dashboard resizing, VoiceOver, live acceptance and published privacy wording.
+
+## v41 - 2026-12-31 - Network reliability roadmap
+
+Delta: 1
+
+Implemented the eight recommendations after PR 61 on branch
+`product/reliability-20261231`. A single background poll delivers incident
+onset and completion to the native UI. Fresh installs check configured DNS
+anchors. Added an independent read-only setup check, Overview, History,
+Diagnostics, optional performance measurements and LAN authentication,
+bounded recovery policies, reviewed rollback, privacy-filtered exports,
+local explanations and optional deferred analysis. Added isolated Free and
+Premium disk image builds, a direct update path and storefront support.
+
+Local verification on macOS included 3,418 passing tests and one optional
+skip (the separate launchd_supervisor library is absent), 70 developer
+tool tests, 10 storefront tests, Ruff, documentation collection, hidden
+AppKit journeys with fakes, and read-only system checks. Both local disk
+images passed verification, mount, copy and import checks. The sandboxed
+ad hoc build with probe also passed. No live repairs, Keychain provisioning,
+model inference, paid delivery, service changes or production deployment.
+
+For delivery, verify this branch's pull request and its squash content
+on `github/master` before resuming. Production distribution still needs
+Developer ID signing, notarization, Gatekeeper and signed update acceptance.
+No usable Developer ID Application identity was present. Release work also
+includes publishing matched storefront assets and privacy wording. Visible
+desktop and VoiceOver checks, two physical Macs, wireless roaming and
+privileged switching remain hardware checks. The local user guide and
+release procedure are in the reliability and direct release guides.

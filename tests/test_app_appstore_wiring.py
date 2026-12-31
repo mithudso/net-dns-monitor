@@ -269,14 +269,18 @@ def test_direct_build_menu_keeps_console_router_login_and_switches(tmp_path):
     assert app.menu["Start at Login"].callback == app.toggle_login
 
 
-def test_credentials_submenu_is_the_same_in_both_builds(tmp_path):
+def test_credentials_submenu_only_offers_direct_updates_outside_store(tmp_path):
     expected = [title for title, _name, _message in CREDENTIAL_ITEMS] + [REMOVE_CREDENTIALS_ITEM]
     for capabilities in (STORE, DIRECT):
         app = build_app(tmp_path, capabilities=capabilities)
         submenu = [
             key for key in app.menu[CREDENTIALS_MENU] if not key.startswith("SeparatorMenuItem")
         ]
-        assert submenu == expected
+        assert submenu == (
+            expected
+            if capabilities.is_app_store
+            else [*expected[:-1], "Set Premium order key…", expected[-1]]
+        )
         assert submenu[:3] == [
             "Set Anthropic API key…",
             "Set Slack webhook URL…",

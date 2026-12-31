@@ -22,7 +22,9 @@ passage of time alone and nothing has to notice it left:
             isn't answering now
   other     known, but longer ago than that -- kept as history
 
-**What is trusted from the wire.** Messages are not authenticated. Any host that
+**What is trusted from the wire.** PeerNetwork checks membership when a shared
+key is configured. Members can still report arbitrary readings. In the
+backward-compatible unsigned mode any host that
 can reach the port can claim any id, including one already in the table, and can
 report any hostname, status, `external_reachable` and `dns_ok`. Those values are
 stored as reported and fault localization uses them as reported, so a spoofed

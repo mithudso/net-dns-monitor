@@ -303,3 +303,67 @@ for (const buyerUse of ["personal", "business"]) {
     assert.equal((await download()).status, 403);
   });
 }
+
+test("a released disk image serves its own notes while ZIPs and local builds have no update feed", async (t) => {
+  const { env, hit } = setup(t);
+  assert.equal((await hit("/updates/free")).status, 404);
+  assert.equal((await hit("/updates/free/download")).status, 404);
+  const key = "free/Net-DNS-Monitor-Free-1.1-2.dmg";
+  const metadata = JSON.stringify({ edition: "free", version: "1.1", build: 2, notes: "Fix DNS status" });
+  release.set(key, "free disk image");
+  release.set(key + ".json", metadata);
+  t.after(() => {
+    release.delete(key);
+    release.delete(key + ".json");
+  });
+  env.FREE_RELEASE = key;
+  const page = await (await hit("/")).text();
+  assert.match(page, /MAC APP · macOS 26/);
+  assert.match(page, /SOURCE ZIP · Python 3.13/);
+  const manifest = await hit("/updates/free");
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.headers.get("Content-Type"), /^application\/json/);
+  assert.equal(await manifest.text(), metadata);
+  for (const path of ["/download/free", "/updates/free/download"]) {
+    const file = await hit(path);
+    assert.equal(file.headers.get("Content-Type"), "application/x-apple-diskimage");
+    assert.equal(await file.text(), "free disk image");
+    const head = await hit(path, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), "");
+  }
+  for (const invalid of [key.replace(".dmg", "-LOCAL-ONLY.dmg"), key.replace("Free", "Premium")]) {
+    env.FREE_RELEASE = invalid;
+    release.set(invalid, "unpublished");
+    t.after(() => release.delete(invalid));
+    assert.equal((await hit("/download/free")).status, 404);
+    assert.equal((await hit("/updates/free/download")).status, 404);
+  }
+});
+
+test("Premium updates require an active purchase and preserve the original pinned download", async (t) => {
+  const { env, hit, post, db, event } = setup(t);
+  const image = "premium/Net-DNS-Monitor-Premium-1.1-2.dmg";
+  env.PREMIUM_RELEASE = image;
+  release.set(image, "current Premium");
+  t.after(() => release.delete(image));
+  const key = "b".repeat(64);
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))).toString("hex");
+  db.prepare("INSERT INTO orders (access_hash, provider, provider_id, payment_id, cents, release_key, state) " +
+    "VALUES (?, 'stripe', 'cs_past', 'pi_past', 2900, ?, 'paid')").run(hash, premium);
+  const path = "/updates/premium/download";
+  const headers = { Authorization: `Bearer ${key}` };
+  assert.equal((await hit(path)).status, 403);
+  assert.equal((await hit(path + "?key=" + key)).status, 403);
+  const updated = await hit(path, { headers });
+  assert.equal(updated.status, 200);
+  assert.match(updated.headers.get("Cache-Control"), /private, no-store/);
+  assert.equal(await updated.text(), "current Premium");
+  assert.equal(await (await post("/download/premium", { key })).text(), "premium archive");
+  assert.match(await (await hit("/order?key=" + key)).text(), /Download current Premium app/);
+  assert.equal(await (await post("/download/premium", { key, current: "yes" })).text(), "current Premium");
+  assert.equal((await event("charge.refunded", { payment_intent: "pi_past" })).status, 200);
+  assert.equal((await hit(path, { headers })).status, 403);
+  assert.equal((await hit(path, { method: "HEAD", headers })).status, 403);
+  assert.equal((await post("/download/premium", { key, current: "yes" })).status, 403);
+});

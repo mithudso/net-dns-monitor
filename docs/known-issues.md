@@ -1,13 +1,9 @@
 # Known issues
 
-The sections distinguish current limits from resolved findings. "By design" is behaviour that looks
-like a bug and is not: changing it would make the app claim more than it knows.
-"Unproven" is code that has never been observed working against the real system.
-"Confirmed limitations" are measured and currently unfixed. "Blocked on an owner
-decision" has a known fix direction that changes intended behaviour, so it waits
-for the owner. "Decided" records owner decisions that are now implemented. "Gaps"
-is what is missing. "No longer issues" records entries that earlier revisions
-listed.
+This page separates intended behavior, unverified integrations, measured
+limitations and resolved issues. The 2026-12-31 reliability changes address
+earlier findings about UI blocking, empty probes, peer authentication, DNS
+seeding and small displays. The new live checks are listed under Unproven.
 
 The original App Store readiness review was 2026-09-17 (`a78fa0f`). The source
 maintenance review on 2026-11-12 preserves the historical measurements and live
@@ -45,10 +41,10 @@ review. Treat them as priors, and re-measure before relying on any of them.
   nonzero or cannot run, `log_watcher` returns one line starting
   `[net-dns-monitor] no log evidence: log show ...`. `[]` means the log was read
   and no line matched. `domain_learner` skips the sentinel line.
-- **Notifications fire on incident onset only.** Recovery produces no report
-  (see `state_machine.py`), so there is no "back to normal" message. The menu bar
-  icon is the recovery signal. The anti-flap gate owns how many notifications get
-  sent; do not add a rate limiter on top.
+- **The incident report is generated once per opening transition.** Recovery
+  closes the forensic episode without generating another diagnosis. The
+  optional recovery notification reports observed time down. A passing
+  recheck cannot establish which action, if any, restored connectivity.
 - **Auto-learned domains are the one exception to "no auto-detected targets",
   and a narrow one.** `domain_learner.py` learns only from *failed* resolutions
   already in the unified log. It never reads browser history or another app's
@@ -58,6 +54,23 @@ review. Treat them as priors, and re-measure before relying on any of them.
   in a testable module.
 
 ## Unproven
+
+- **Direct releases and upgrades.** The Free and Premium disk images can be
+  built and checked locally. Ad hoc images cannot prove Developer ID signing,
+  notarization, acceptance of a quarantined download by Gatekeeper or an
+  upgrade between two signed releases. See the [direct release guide](DIRECT_RELEASE.md).
+- **Dashboard and recovery.** Offline tests cover page layout, filtering,
+  preview invalidation and worker results. Check the running menu bar on a
+  small screen and verify banner delivery on a signed installation. Approval
+  and rollback tests use fakes for system changes.
+- **Performance and model output.** A captive portal, radio congestion or
+  rising latency under traffic can each have several explanations. Local
+  route and Wi-Fi information can be missing because of the edition, hardware
+  or permissions. No live model result or deferred API delivery follows from
+  the offline tests. Model explanations are hypotheses.
+- **Peer trust.** A shared key authenticates membership in the group. It
+  cannot establish that an individual Mac's readings are correct. Check
+  signed discovery between two Macs under real Local Network permissions.
 
 - **A denied Local Network permission reads like a LAN fault.** macOS 15 and later
   ask before an app sends to local-network addresses (Apple TN3179), and this
@@ -69,8 +82,6 @@ review. Treat them as priors, and re-measure before relying on any of them.
   the prompt shows). Until it is measured, read a report that blames the local
   network on macOS 15 or later with the permission state in mind (System
   Settings → Privacy & Security → Local Network).
-Each item below is covered by tests with injected fakes. That proves the logic
-and proves nothing about the world.
 
 - **The privileged network-order write has never been executed.**
   `networksetup -ordernetworkservices` is covered only by fakes. Adjacent
@@ -139,10 +150,11 @@ Measured, reproducible, and currently unfixed.
 
 - **`external_targets: []` gives a permanent `unclassified` state.** With no
   external target, the prober reports `external_reachable: None`, so every tick
-  classifies as `unclassified`. If DNS is positively healthy, the state machine
-  skips the anti-flap gate; with no positive field, the result counts as failing
-  and can latch an incident. `load_config` accepts the empty list. Neither case
-  establishes external internet reachability.
+  classifies as `unclassified`. A negative DNS result still counts as a failure.
+  A positive or missing DNS result leaves the gate unchanged and reports an
+  incomplete monitor check. `load_config` accepts the empty list. None of
+  these readings can establish external reachability or clear a latched
+  incident without a complete successful check.
 
 - **Banner delivery through `UNUserNotificationCenter` is unverified.**
   Alerts no longer use the deprecated `NSUserNotificationCenter`: `user_notify.py`
@@ -156,43 +168,25 @@ Measured, reproducible, and currently unfixed.
   launcher bundle does not count), and the direct build then falls back to
   `osascript`. The menu's "Test network alert" item is the check.
 
-## Blocked on an owner decision
+## Interpretation and timing limits
 
-- **`state_machine.tick()` still runs on the `rumps` run loop.** `app.tick()`
-  calls it from the `poll_interval_seconds` timer. On an incident edge that tick
-  also runs the ladder commands (5s timeout each), `log show` (10s timeout) and
-  the escalation call. The escalation call alone can freeze the menu bar for its
-  30s request timeout (`anthropic_escalator.DEFAULT_TIMEOUT_SECONDS`) plus the
-  name lookup of `api.anthropic.com`, which no timeout bounds: the HTTP client
-  resolves the name before it applies the timeout. On a DNS incident that lookup
-  goes through the broken resolver.
-  `default_client()` now sets `max_retries=0`, so SDK retries no longer multiply
-  that wait. Moving the pipeline to a worker changes the order of report, alert
-  and failback, so it waits for the owner.
-- **Peer messages are unauthenticated.** `peer_net.py` accepts any well-formed
-  datagram from a sender on an on-link IPv4 subnet or loopback. If the interface
-  list cannot be read, it accepts every sender. Nothing proves that a message came
-  from a copy of this app, so a host on the LAN can report false peer state and
-  move the `localize.py` verdict. Authentication (for example a shared HMAC key)
-  waits for the owner.
-- **Unclassified ticks with no positive probe feed the anti-flap gate.**
-  `StateMachine.tick()` skips an unclassified result when either probe is positively
-  healthy. With no positive field, a run of unclassified results can declare an
-  incident, with alert and escalation and no ladder. `tests/test_state_machine.py::test_unclassified_probe_result_escalates_without_a_ladder`
-  pins this. `load_config` rejects one trigger (empty `domains` with no
-  `control_domain`); an empty `external_targets` is another (see above).
-- **`LOCAL_NETWORK` verdict when a peer answers without reporting state.** If a
-  peer answered but the peers gave no single answer about internet reachability,
-  `localize.localize` returns `local_network` at medium confidence. The reason
-  text now lists this machine's route, firewall or VPN, the router and the ISP as
-  still possible. Whether the verdict should be `inconclusive` instead waits for
-  the owner.
-- **The dashboard window content does not reflow on small screens.**
-  `dashboard.py` lays out fixed-size content (`WINDOW_HEIGHT = 950`) in a
-  resizable window with no autoresizing, so on a small display the bottom of the
-  content (the results pane) can sit off screen. The fix moves the content into an
-  `NSScrollView`. That change needs a manual visual check, which the suite cannot
-  do.
+- **A slow diagnosis can delay the next poll.** The timer skips an interval
+  if the prior worker or its UI delivery is still outstanding. In particular,
+  the Anthropic SDK's request timeout does not bound the resolver lookup.
+  The independent heartbeat and UI timers continue, but the age of the most
+  recent completed check matters. A modal credentials dialog can also pause
+  timer delivery.
+- **The cause can remain undetermined.** A peer can answer on the LAN yet
+  report no external reading. When fresh peers disagree or have no usable
+  answer, their replies alone cannot separate a route or VPN problem on this
+  Mac from a router or provider fault. Unsigned discovery is available for
+  compatibility and gives low-confidence evidence. Require authentication
+  and configure the same private key on each trusted Mac for signed discovery.
+- **History has gaps.** Recorded downtime uses retained episodes. The monitor
+  cannot infer uptime across sleep, missing records or time when it was
+  stopped. A comparison of two incidents can show a repeated symptom without
+  proving a common cause.
+
 ## Decided
 
 Owner decisions that are now implemented, with what they leave open.
@@ -235,12 +229,24 @@ Owner decisions that are now implemented, with what they leave open.
 
 ## No longer issues
 
+- The poll timer now schedules one background diagnosis. The UI drains onset
+  and completion events in order, including failures to persist the report.
+- Blank probe pairs no longer advance the outage counter or trigger paid
+  escalation. A missing reading alongside an actual failure is still useful.
+- Optional `ndm-peer/2` discovery signs messages and checks timestamps and
+  replayed nonces. An invalid key prevents discovery. With authentication
+  required, a missing key also prevents discovery.
+- The dashboard now uses scrollable pages with controls that adapt to the
+  available width. Diagnostics retains the troubleshooting grid and log pane.
+- The resolution batch now adds configured anchor domains to the stalled
+  history on every run. A new installation can collect results immediately
+  from the first scheduled batch.
 - `resolution_log` was described as growing without bound. The writer now
   compacts after the `COMPACT_AT_LINES` trigger (50,000) to one completed aggregate per
   domain, preserving the slowest elapsed value and newest completed check.
   The selector still streams the retained file. Compaction removes detailed
-  historical rows; the missing-history seeding and stalled-worker limitations
-  described in `stall_log.py` and `resolution_prober.py` remain.
+  historical rows. The batch deadline limits waiting but cannot interrupt a
+  resolver call already in progress.
 
 Earlier revisions of this file listed these. They no longer apply.
 

@@ -215,7 +215,7 @@ checks on separate schedules.
 1. **Connectivity poll** (`poll_interval_seconds`, default 30s) -- feeds
    incident detection.
 2. **Resolution monitor** (`resolution_interval_seconds`, default 300s /
-   5 min) -- re-checks every ever-stalled domain. Runs on a worker thread, so
+   5 min) checks configured DNS anchors and historical stalls. Runs on a worker thread, so
    a long batch never delays timer 1.
 
 ### Starting automatically at login
@@ -326,7 +326,7 @@ Independent of incident detection. Every `resolution_interval_seconds`
    `resolution_stall_seconds` (default 1.0). "Ever" is literal: one clean fast
    run afterwards does not drop a domain off the list. The list is ordered
    least-recently-checked first, so a deadline-truncated cycle can't starve the
-   tail of the list forever.
+   tail of the list forever. Each batch also includes configured DNS anchors.
 2. **Resolve in parallel** -- resolves all of them concurrently via a thread
    pool (`resolution_max_workers`, default 10) instead of serially, so a batch
    with several slow/unreachable entries still finishes in roughly one timeout
@@ -665,7 +665,7 @@ switched off needs nothing to notice it left:
 | `other` | known, but older than that -- kept as history |
 
 All three go to `peer_record_path` (`peers.json`) and appear in the dashboard,
-along with a count of missed heartbeats per peer. That file is read back at
+along with a count of missed heartbeats per peer. Unsigned discovery reads that file at
 startup, which is what lets a fresh process probe the hosts it knew about last
 run instead of waiting for one of them to announce.
 
@@ -674,7 +674,7 @@ run instead of waiting for one of them to announce.
 Each message includes the peer ID, hostname, monitor status and listening
 port. When known, it also reports whether this Mac can reach the internet
 and resolve DNS. Other machines on the LAN can see these broadcasts.
-The app does not authenticate peer reports. To stop discovery, set the
+A shared key enables signed messages. See the [network guide](docs/RELIABILITY.md) for setup. To stop discovery, set the
 following option and restart the app.
 
 ```yaml
@@ -916,7 +916,7 @@ tested separately, on its own). The rest needs a real macOS run loop.
 | Configuration rejected because both `domains` and `control_domain` are empty | DNS checks need at least one configured name | Restore the default control domain or add a reliable name to `domains` |
 | Menu bar shows "unclassified issue" | External reachability or DNS results are missing | Check the last report for missing probe results and fields listed in `deadline_skipped` |
 | No incident reports ever appear | The failure threshold has not been reached, or the app cannot save reports | Check recent probe results, `failure_threshold` and `reports_dir` permissions |
-| Resolution log never appears at all on a fresh install | Expected, and it will not self-correct: the selector reads the resolution log, and the only thing that writes that log is the job consuming the selector's output. No log means no domains, which means no findings, which means nothing is appended | See [the seeding limitation](#the-monitor-needs-a-seeded-log) -- the log has to be seeded once by something else |
+| No resolution log on a fresh install | A full resolution interval may not have elapsed or all anchors may be disabled | Check the interval and DNS names under Settings, then confirm the log directory is writable. See [initial readings](#how-a-new-resolution-log-starts). |
 | Resolution log has no new entries | Nothing has crossed `resolution_stall_seconds` yet, so the retry list is empty | Lower `resolution_stall_seconds` to widen what counts as a stall |
 | Resolution records all say `outcome: "abandoned"` | The batch is hitting `resolution_batch_deadline_seconds` before the lookups return | Raise `resolution_max_workers`, raise `resolution_stall_seconds` to shrink the list, or raise the deadline (keeping it under `resolution_interval_seconds`) |
 | Escalation field shows an error instead of an analysis | The app could not read a key, permission is missing, or the API call failed | Check the report's escalation field and review [Claude escalation](#feature-claude-escalation) |
@@ -1012,7 +1012,7 @@ Outside the package:
   `NEEDS_PRIVILEGE` and runs nothing. The grant has not been exercised on a live
   machine; only fakes cover it. Toggling a network interface is never automated
   and reports `NOT_AUTOMATED`.
-- The resolution monitor's stall list is seeded from records the app wrote
+- The resolution monitor can include historical records the app wrote
   itself, which were originally produced by a regex over raw `log show` text
   rather than a parse of mDNSResponder's internal log schema (not stable
   across macOS versions, not independently documented by Apple). So the list
@@ -1025,28 +1025,14 @@ Outside the package:
   That is genuine local-network slowness, not a bug, but it does mean the list
   is more about LAN discovery than about internet DNS.
 
-### The monitor needs a seeded log
+### How a new resolution log starts
 
-The retry list is "every domain that has ever stalled", read out of the
-resolution log. The only writer of that log is the resolution job that consumes
-the list. Those two facts together make the set **closed**:
-
-- On a **fresh install** the monitor is a permanent no-op. Empty log to `[]`
-  domains to no findings to nothing appended to still-empty log, every cycle,
-  forever. Verified against an empty directory: the log is never even created.
-- Even with a primed log, a domain that is not already in it can never enter
-  the set, because only domains already selected are ever re-resolved.
-
-This is a property of the requested design ("retry everything that ever
-stalled"), not a bug in it -- but it does mean the feature reports on a fixed
-population. On this machine that population is the 16k-record history left by
-the retired query-log path, which yields 91 domains.
-
-`query_log.extract_top_domains` -- which used to do the discovery -- is still
-present and still unit-tested. The resolution job does not use it; the dashboard's
-**Prewarm DNS** button does. Re-adding a
-discovery pass to `build_resolution_job` is about a five-line change if you
-later want new stalls to be found automatically.
+Each resolution pass adds the configured domains and control domain to
+the retry list, removing duplicates. This provides initial readings on a
+fresh install. Existing stalled names stay in rotation. To include a new
+site, add it to the monitored domains in Settings. The monitor does not
+read browsing history. If all anchors are deliberately disabled and the
+log has no stalls, the batch has no names to check.
 
 ### The timeout that isn't
 

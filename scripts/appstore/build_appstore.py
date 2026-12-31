@@ -317,6 +317,7 @@ def sign_plan(
 # recipe, so `excludes` cannot drop these (measured); they are deleted after the
 # build, before signing. Deleting is not hiding: Notes for Review says so.
 STORE_OMITTED_MODULES = (
+    "updates",  # Direct app updates are never offered in the App Store.
     "cli",
     "cli_console",
     "commands",

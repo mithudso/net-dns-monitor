@@ -12,20 +12,21 @@
 **Contact:** mitchphudson@gmail.com
 **Original effective date:** 2026-09-27
 
-This source clarifies edition differences as of 2026-12-30. The separate
+This source describes the app as of 2026-12-31. The separate
 App Store policy page may still carry the earlier wording.
 
 ## Summary
 
 Net-DNS-Monitor checks your Mac's network and DNS connectivity and helps you
-work out what is wrong when it breaks. The publisher does not receive,
-collect, sell or track any of your data. The app has no analytics, no
-advertising and no account.
+work out what is wrong when it breaks. The app has no advertising, usage
+tracking or account. Network performance analysis happens on your Mac.
+The app does not send diagnostic reports to the publisher. Direct downloads
+can contact the publisher’s website for updates as described below.
 
 Data leaves your Mac only in the cases below. The connectivity checks happen
 with the default settings. The announcement to nearby copies of the app is on
 by default in the direct download and off by default in the Mac App Store
-edition. The rest happen only after you configure them.
+edition. The other transfers require you to enable or request them.
 
 ## What stays on your Mac
 
@@ -35,10 +36,15 @@ settings and data folders under your account by default. These files stay on you
 - Settings you choose.
 - Incident reports, a forensic journal and connection history. They can
   contain IP addresses, network interface names, domain names and log text.
+- Recent measurements, peer sightings, service-order recovery information
+  and whether you dismissed the setup guide. A local incident timeline can
+  include measurements leading up to an interruption and any steps taken.
 - The Claude permission choice in the App Store edition.
 
-Credentials you enter (an Anthropic API key, a Slack webhook URL, an SMTP
-password or a fleet key) are stored in your macOS Keychain.
+Credentials saved in the app go to macOS Keychain. These can include an
+Anthropic API key, Slack webhook URL, SMTP password, fleet machine key,
+shared peer key and, on direct Premium builds, a private order key.
+Corresponding environment values take precedence over saved credentials.
 
 Removing the app alone can leave data behind. Remove its container or
 the configured settings, report and log folders to clear local files.
@@ -55,6 +61,51 @@ on IPv6-only networks. It also resolves `api.anthropic.com` as a DNS control
 check and resolves any domains you add. These checks send ordinary connection attempts and DNS
 queries. They carry no personal information beyond what any network
 connection reveals, such as your public IP address.
+
+## Optional performance measurements
+
+Performance monitoring starts off. If you enable it, the app uses recent ping
+and traffic measurements. Direct builds can read the default route, VPN
+status, Wi-Fi signal, noise, channel, cached channel use and access point
+changes where macOS allows it. The app requests no Wi-Fi scan. The App
+Store edition skips this route and wireless inspection.
+
+To recognize a connection, the direct app derives a local identifier from
+the interface, gateway and available network name or cached gateway
+hardware address. Performance history stores the derived identifier,
+a random local salt, last-seen time and numeric measurements. It omits
+the raw network name, gateway address and access point identifier. The
+identifier can link visits to a network. Keep this history private.
+
+The app keeps up to 30 readings per metric for up to 12 networks. It drops
+networks unseen for over 30 days as it samples and saves new history.
+Turning monitoring off leaves stored history in place. Performance alerts
+and detected roaming can also appear in your local journal.
+
+**Active probes** require a second opt-in. They make a system DNS lookup for
+the first configured domain or the ping hostname, try the configured IPv4
+and IPv6 TCP targets, and request Apple's connectivity page over plain HTTP.
+An observer on the network can read or change the HTTP response. The app
+does not follow sign-in redirects, submit credentials or save the page.
+
+http://captive.apple.com/hotspot-detect.html
+
+## History, export and local explanations
+
+**Preview** shows the proposed summary locally. **Export…** saves a copy
+in your configured reports folder and opens it. You choose whether and
+where to share it. Review the dates, times, durations, detection labels,
+counts and available pre-incident measurements before sending. The export
+excludes the raw report, journal and free-form logs.
+
+**Explain readings** works locally without a model by default. If you set
+a local model on a direct build and choose this action, the app checks
+the installed model through the Ollama service on this Mac at
+`127.0.0.1:11434`. For a supported local model, the app sends that service
+the counts by detection type, latest type and available comparison
+durations. The request excludes raw logs, device names, addresses and
+incident timestamps. Only use a local service you trust. Clear
+`local_ai_model` and restart to disable model requests.
 
 ## Claude diagnosis
 
@@ -81,8 +132,18 @@ A request may contain the following information.
 The app replaces exact, case-sensitive matches for the sensitive strings
 you list in Settings with `[REDACTED]` before sending. The list starts empty.
 
-Healthy checks do not trigger Claude diagnosis. Requests use your own API
-key and are subject to Anthropic's privacy policy.
+Ordinary healthy checks produce no diagnosis request. If you enable
+`deferred_analysis`, a transport failure can leave up to eight redacted
+incident requests in memory for up to 24 hours. A request can be retried
+once after recovery, subject to the current key and any required consent.
+Quitting discards pending retries. The local journal can include the result.
+
+If you explicitly request the router AI check on a supported direct
+edition, it sends the router form settings, routing table and forwarding
+state to Anthropic. The app masks hardware addresses and applies the same
+sensitive string list.
+
+Requests use your own API key and are subject to Anthropic's privacy policy.
 
 https://www.anthropic.com/legal/privacy
 
@@ -105,9 +166,13 @@ status on the local network. If the app has results for internet reachability
 or DNS resolution, it includes those results so other copies on the same
 network can compare them.
 
-The app accepts these announcements only from addresses on the same local
-subnet, and it does not authenticate them. To start or stop announcing,
-change peer discovery in Settings and restart the app.
+The app checks nearby subnet addresses when it can read the interface
+list. This filter is unavailable if macOS denies that information. By
+default the announcements are unsigned. With a shared peer key, each
+receiver verifies group membership. Any member can report any name or
+status and anyone able to see the packets can read them. Require signed
+messages in Settings to prevent unsigned operation if the key is missing.
+To start or stop announcing, change peer discovery and restart the app.
 
 On macOS 15 and later, macOS asks for your permission before the app can reach
 your local network. If you decline, the app cannot announce itself or hear
@@ -122,6 +187,19 @@ fleet server. The server keeps an event log and current state. By default,
 reporters broadcast to the local subnet unless you configure a server
 address. Signing authenticates reports. People who can observe the network
 traffic can still read the contents. See the [fleet guide](FLEET.md).
+
+## Updates for direct downloads
+
+When you choose **Check for updates** or opt into automatic updates,
+the app requests release information for your edition from the publisher's
+website over HTTPS. Automatic checks start off. The website and its hosting
+provider can see ordinary connection information such as your IP address.
+Downloading a Premium update also sends your private order key to verify
+your purchase. Routine version checks omit the key. The requests exclude
+network readings, reports and logs. The App Store manages updates to
+its edition. The website's privacy notice covers purchases and hosting.
+
+https://netdnsmonitor.com/privacy/
 
 ## Children
 

@@ -818,3 +818,126 @@ def test_a_newly_joined_subnet_is_accepted_after_the_miss_refresh_interval(monke
     now[0] += peer_net.LOCAL_NETWORKS_MISS_REFRESH_SECONDS
     net._handle(build_message(ANNOUNCE, "b", "h", "healthy", 1), "10.0.0.7")
     assert "b" in net.registry.peers
+
+
+def _signed_peer(identifier, *, clock=lambda: 1000.0, **kwargs):
+    return PeerNetwork(
+        registry=PeerRegistry(self_id=identifier),
+        host=f"mac-{identifier}",
+        bind_port=0,
+        broadcast_fn=lambda: ["127.0.0.1"],
+        shared_key="a" * 32,
+        clock=clock,
+        **kwargs,
+    )
+
+
+def test_authenticated_discovery_and_heartbeat_over_loopback():
+    sender = _signed_peer("left", state_fn=lambda: {"external_reachable": True, "dns_ok": False})
+    receiver = _signed_peer("right")
+    try:
+        assert sender.authenticated and receiver.authenticated
+        assert sender.start() and receiver.start()
+        connect(sender, receiver)
+        assert sender.announce() == 1
+        assert wait_for(lambda: "left" in receiver.registry.peers)
+        record = receiver.registry.peers["left"]
+        assert record["external_reachable"] is True and record["dns_ok"] is False
+        assert receiver.probe(receiver.registry.addresses_to_probe()) == 1
+        assert wait_for(lambda: receiver.registry.peers["left"]["last_seen_via"] == PONG)
+        assert sender.registry.peers["right"]["last_seen_via"] == PROBE
+    finally:
+        sender.stop()
+        receiver.stop()
+
+
+@pytest.mark.parametrize("kind", [ANNOUNCE, PROBE, PONG])
+def test_signed_packets_and_legacy_packets_do_not_mix(kind):
+    signed = _signed_peer("sender")
+    legacy = PeerNetwork(PeerRegistry("legacy"), "mac", bind_port=0)
+    receiver = _signed_peer("receiver")
+    other_group = PeerNetwork(PeerRegistry("other"), "mac", shared_key="b" * 32, clock=lambda: 1000)
+    payload = signed._payload(kind)
+    assert b"a" * 32 not in payload
+    assert json.loads(payload)["proto"] == "ndm-peer/2"
+    assert not legacy.authenticated
+    legacy._handle(payload, "127.0.0.1")
+    receiver._handle(legacy._payload(kind), "127.0.0.1")
+    other_group._handle(payload, "127.0.0.1")
+    for peer in (legacy, receiver, other_group):
+        assert not peer.registry.peers
+    receiver._handle(payload, "127.0.0.1")
+    assert receiver.registry.peers["sender"]["last_seen_via"] == kind
+
+
+def test_signed_timestamp_and_nonce_cover_all_peer_data():
+    import hmac
+
+    from netdnsmonitor.peer_net import SIGNED_PROTOCOL
+
+    sender = _signed_peer("sender")
+    receiver = _signed_peer("receiver")
+    packet = sender._payload(ANNOUNCE)
+    wire = json.loads(packet)
+    signature = wire.pop("sig")
+    assert wire["proto"] == SIGNED_PROTOCOL
+    assert wire["ts"] == 1000
+    assert len(bytes.fromhex(wire["nonce"])) == 16
+    canonical = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
+    assert signature == hmac.digest(b"a" * 32, canonical, "sha256").hex()
+    assert wire["nonce"] != json.loads(sender._payload(ANNOUNCE))["nonce"]
+    receiver._handle(json.dumps(wire).encode(), "127.0.0.1")
+    wire.update(sig=signature, status="incident")
+    receiver._handle(json.dumps(wire).encode(), "127.0.0.1")
+    assert not receiver.registry.peers
+    receiver._handle(packet, "127.0.0.1")
+    assert receiver.registry.peers["sender"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("skew,accepted", [(-31, False), (-30, True), (30, True), (31, False)])
+def test_peer_group_clock_window(skew, accepted):
+    receiver = _signed_peer("receiver")
+    sender = _signed_peer("sender", clock=lambda: 1000 + skew)
+    receiver._handle(sender._payload(ANNOUNCE), "127.0.0.1")
+    assert bool(receiver.registry.peers) is accepted
+
+
+def test_duplicate_probes_do_not_refresh_or_receive_another_reply():
+    changes = []
+    receiver = _signed_peer("receiver", on_change=lambda: changes.append("changed"))
+    receiver.socket = ScriptedSocket([], lambda: None)
+    sender = _signed_peer("sender")
+    probe = sender._payload(PROBE)
+    receiver._handle(probe, "127.0.0.1")
+    receiver._handle(probe, "127.0.0.1")
+    assert len(receiver.socket.sent) == len(changes) == 1
+    assert json.loads(receiver.socket.sent[0][0])["t"] == PONG
+
+
+def test_bounded_nonce_cache_keeps_unexpired_entries(monkeypatch):
+    from netdnsmonitor import peer_net
+
+    monkeypatch.setattr(peer_net, "MAX_NONCES", 1)
+    now = [1000]
+    sender = _signed_peer("sender", clock=lambda: 1030)
+    changes = []
+    receiver = _signed_peer("receiver", clock=lambda: now[0], on_change=lambda: changes.append(1))
+    first = sender._payload(ANNOUNCE)
+    receiver._handle(first, "127.0.0.1")
+    now[0] = 1060
+    receiver._handle(sender._payload(ANNOUNCE), "127.0.0.1")
+    receiver._handle(first, "127.0.0.1")
+    assert len(changes) == 1
+    now[0] = 1061
+    another = _signed_peer("sender", clock=lambda: 1061)
+    receiver._handle(another._payload(ANNOUNCE), "127.0.0.1")
+    assert len(changes) == 2
+
+
+@pytest.mark.parametrize("key", ["", "too short", " " * 32, "a" * 31])
+def test_invalid_group_key_disables_discovery_without_disclosing_value(key):
+    peer = PeerNetwork(PeerRegistry("example"), "mac", shared_key=key)
+    assert not peer.start() and peer.socket is None
+    assert peer.start_error == "A shared peer key requires at least 32 characters"
+    peer._handle(build_message(ANNOUNCE, "sender", "mac", "healthy", 45737), "127.0.0.1")
+    assert not peer.registry.peers

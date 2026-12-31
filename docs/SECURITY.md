@@ -7,8 +7,9 @@ today. Every mitigation names the file and symbol that implements it.
 To report a vulnerability, follow [.github/SECURITY.md](../.github/SECURITY.md).
 Open defects and owner decisions are in [known-issues.md](known-issues.md).
 
-Historical review: 2026-09-14 against branch `feat/appstore-prep`. The supplement
-below records the 2026-11-12 source review; it does not establish live verification.
+The original review covered the 2026-09-14 App Store preparation branch.
+The 2026-11-12 supplement and 2026-12-31 reliability updates describe
+source behavior. Live verification has separate limits below.
 A statement marked
 **UNVERIFIED** was not confirmed against the code or a live system.
 
@@ -19,6 +20,9 @@ A statement marked
 | `ANTHROPIC_API_KEY` | Environment, or the Keychain through `credentials.py` | Someone else spends on the account. |
 | `SLACK_WEBHOOK_URL` | Environment or Keychain | The URL is the credential. Its holder can post to the channel. |
 | `SMTP_PASSWORD` | Environment or Keychain | Someone else uses the mail account. |
+| `FLEET_MACHINE_KEY` | Environment or Keychain | A holder can submit reports as this fleet machine. |
+| `NETDNS_PEER_KEY` | Environment or Keychain | A holder can speak for any member of the discovery group. |
+| `NETDNS_PREMIUM_ORDER_KEY` | Environment or Keychain | A holder can request Premium downloads. |
 | Network configuration | The system service order, `/etc/bootpd.plist`, pf anchors, `net.inet.ip.forwarding` | A bad write takes this Mac or its LAN offline. A service name left out of `-ordernetworkservices` is removed from the order. |
 | Root | `/etc/sudoers.d/net-dns-monitor`, the router's administrator scripts, the `com.custom.router.nat` LaunchDaemon | Full control of this Mac. |
 | The LAN | DHCP, DNS and NAT from either router stack; peer discovery on UDP `peer_port` (default 45737) | Clients use the gateway and DNS server that DHCP names. |
@@ -207,9 +211,9 @@ Mitigations in the code:
   process group. `_collect` also kills the group when a background job still
   holds the output pipes after the shell exits.
 - `MAX_OUTPUT_BYTES` caps output at 64 KB.
-- `child_env` always removes `ANTHROPIC_API_KEY`, `SLACK_WEBHOOK_URL` and
-  `SMTP_PASSWORD` and `FLEET_MACHINE_KEY` (`credentials.NAMES`), so `env` in the console cannot print
-  them. In the built app it also removes the py2app launcher variables
+- `child_env` removes every variable in `credentials.NAMES`, including both
+  LAN keys and the Premium order key, from the inherited environment.
+  In the built app it also removes the py2app launcher variables
   (`FROZEN_ONLY_ENVIRONMENT`), so a child does not inherit the bundle's
   `PYTHONHOME`.
 - `kill_running` kills every live command group. `app.py` registers it with
@@ -224,7 +228,8 @@ Mitigations in the code:
 ### 6. Peer discovery (`peer_net.py`)
 
 The app broadcasts its hostname and health on UDP `peer_port` and listens for
-other copies. `peer_discovery_enabled` defaults to `true`.
+other copies. Direct downloads start with discovery enabled. The App Store
+edition starts with it disabled. The monitor continues if the listener fails.
 
 Mitigations in the code:
 
@@ -235,9 +240,20 @@ Mitigations in the code:
   read, the filter accepts every sender.
 - **Size cap.** `_read_loop` reads `MAX_DATAGRAM + 1` bytes, and `parse_message`
   drops anything over 2048 bytes.
-- **Parsing.** `parse_message` accepts only a JSON object with
-  `proto == "ndm-peer/1"` and a known message type. It drops malformed input
-  without logging.
+- **Authentication.** `NetDnsMonitorApp._read_peer_key` reads `NETDNS_PEER_KEY`.
+  Set `peer_require_auth` so a missing key disables the listener. With a key,
+  `_PeerAuth` accepts only `ndm-peer/2`. The sender uses HMAC-SHA256 over the
+  compact sorted JSON object excluding `sig`. The receiver uses
+  `hmac.compare_digest` before accepting a report. See the [fleet guide](FLEET.md)
+  for key setup. The desktop peer key is separate from fleet enrollment.
+- **Replay.** The signed timestamp must be within 30 seconds of the receiver.
+  A signed 128-bit random nonce can be used once in that window. The listener
+  rejects new packets if all 4,096 cached nonces remain valid. Restarts clear
+  this memory and a clock error can prevent valid peers from appearing.
+- **Compatibility.** Without a key or a requirement to authenticate, the app
+  accepts unsigned `ndm-peer/1` only and marks resulting verdicts low confidence.
+  Keyed discovery starts a fresh registry. Cached sightings cannot prove
+  group membership. `parse_message` discards malformed input silently.
 - **Sanitising.** `peers.sanitise` strips non-printable characters and caps `id`
   at 64, `host` at 253 and `status` at 32 characters. `_tristate` turns `ext` and
   `dns` into `None` or a real `bool`.
@@ -247,10 +263,10 @@ Mitigations in the code:
 
 | STRIDE | Threat | Mitigation now | Residual |
 |---|---|---|---|
-| Spoofing | A LAN host claims a known peer's id, or forges an on-link source address. | None. Messages are not authenticated. | Open, pending an owner decision on message authentication. |
-| Tampering | Forged `ext` and `dns` values change the fault-localization verdict. | Values are coerced and sanitised, then used as reported. | A forged peer can move the verdict. |
-| Information disclosure | Any host that reaches the port learns this Mac's hostname and health. | `peer_discovery_enabled`; on-link filter for replies. | On by default. |
-| Denial of service | A flood of fresh ids evicts real peers, or oversize packets consume CPU. | 200-peer cap; size cap; no `ifconfig` per packet. | 200 forged ids still evict every real peer. |
+| Spoofing | A sender claims a known peer ID. | Optional group authentication. | Any group member can claim any ID. Unsigned discovery trusts self-reports. |
+| Tampering | Incorrect health readings influence fault localization. | Signed messages cover the health fields. The verdict is advisory. | A member can still report incorrect readings. |
+| Information disclosure | Observers learn this Mac's hostname and health. | Disable peer discovery when inappropriate. | Signed and unsigned discovery both use plaintext UDP. |
+| Denial of service | New IDs displace real peers. | Packet size, registry and nonce limits bound work and memory. | Enough accepted IDs can evict all known peers. |
 
 ### 6b. Fleet reporting (`fleet_*.py`, `headless.py`)
 
@@ -302,7 +318,7 @@ Where it runs:
 What is not redacted:
 
 - `sensitive_strings` defaults to `[]` (`config.py` `DEFAULT_CONFIG`). With the
-  default, no outbound path removes anything.
+  default, this list removes nothing. Separate field selection still applies.
 - The on-disk report and the JSONL logs keep raw values, by design. They stay on
   this Mac.
 - A case variant (`Internal-DB` for `internal-db`) and any other spelling of a
@@ -312,7 +328,7 @@ What is not redacted:
 
 | STRIDE | Threat | Mitigation now | Residual |
 |---|---|---|---|
-| Information disclosure | Hostnames, internal IPs and log lines leave the machine. | `redact` on every outbound path; the notification omits raw evidence. | Empty default list; case-sensitive matching. |
+| Information disclosure | Hostnames, internal IPs and log lines leave the machine. | Redaction on configured alert and escalation paths. The notification omits raw evidence. | Empty default list; case-sensitive matching. |
 | Information disclosure | Truncation splits a sensitive string so that it no longer matches. | Truncation runs after redaction. | None known. |
 
 ### 8. LLM prompt and output (`anthropic_escalator.py`)
@@ -344,7 +360,7 @@ has no system prompt and no evidence tags. The router window shows the reply.
 | Tampering | A local process writes a unified-log line that instructs the model. `log_watcher` collects every line whose message contains `DNS` or `network`. | System prompt; tags; escaping. | Tags reduce prompt injection. They do not prevent it. |
 | Spoofing | The analysis reads as a verified diagnosis. | "unverified" label in notifications. | A human can still act on a wrong or injected analysis. |
 | Information disclosure | An SDK error message copies request details into the report. | Class name and HTTP status only. | None known. |
-| Denial of service | A slow API call blocks the app. | 30 s timeout; no retries. | The call runs on the rumps run loop, so the menu bar waits while it is in flight. |
+| Denial of service | A slow API call delays monitoring. | A worker runs the timer poll. The client has a 30 s timeout and no SDK retries. | A pending poll delays the next incident check. |
 
 ### 9. Notifications (`notifications.py`)
 
@@ -372,8 +388,7 @@ Mitigations in the code:
 
 ### 10. Credentials (`credentials.py`)
 
-- `config.yaml` carries no credential. `DEFAULT_CONFIG` has no key for any of the
-  three.
+- `DEFAULT_CONFIG` contains no credential. Use the Keychain or process environment.
 - `CredentialStore.get` reads the environment first, then the Keychain. Keychain
   items are generic passwords under service `com.net-dns-monitor.credentials`,
   with the credential name as the account. `make_keychain_backend` sets no
@@ -383,15 +398,12 @@ Mitigations in the code:
 - `app.py` reads every credential through one `CredentialStore`.
   `build_escalator` reads `ANTHROPIC_API_KEY` from it, and `build_notifier`
   receives `credentials.as_env()`.
-- The **Credentials** menu (both builds) has one item per credential and
-  **Remove saved credentials**. `NetDnsMonitorApp.set_credential` passes the
-  dialog's value to `CredentialStore.set` only. The notification shows the
-  store's outcome text, which names the credential and never holds the value.
-  After a change, `_apply_credentials` rebuilds the notifier and the escalator in
-  place.
-- `RouterWindowController.on_ai_check` reads `ANTHROPIC_API_KEY` from its
-  `environ` mapping, which defaults to `os.environ`. A key saved only in the
-  Keychain does not reach the router AI check.
+- **Credentials** saves supported credentials to the Keychain. Removing
+  saved credentials leaves process environment values in effect. The
+  controller refreshes peer credentials, the notifier and the escalator.
+  Calls already underway may finish with earlier values.
+- `NetDnsMonitorApp._open_router_window` supplies a credential getter for the
+  optional router AI check. It can use an API key stored in Keychain.
 - `.gitignore` lists `.env`. `.env.example` holds placeholders only.
 
 | STRIDE | Threat | Mitigation now | Residual |
@@ -441,20 +453,66 @@ Mitigations in the code:
 |---|---|---|---|
 | Elevation of privilege | The store build asks for root or rewrites network settings. | Capabilities off in `detect`; gated menu items and actions in `app.py`; no temporary-exception entitlement. | The sandbox refuses these calls even if a gate were missed. |
 | Information disclosure | Incident data goes to a third-party AI without permission. | `gate_escalator` checks the consent file on every call. | None known. |
-| Information disclosure | LAN hosts reach the peer socket. | None specific to the store build. | `network.server` keeps peer discovery listening. |
+| Information disclosure | LAN hosts reach the peer socket. | Discovery starts disabled. | Enabling it discloses plaintext health and identity on the LAN. |
+
+### 12. Local history and optional probes
+
+`PerformanceMonitor` uses a keyed BLAKE2b digest to associate measurements
+with a connection. The random salt lives alongside the measurements. Anyone
+with the file can link visits and test likely network names. Protect it as
+private data. Reads reject symlinks, non-regular files, extra hard links,
+foreign owners and group or public access. Writes use atomic mode-0600
+replacement. If storage is unavailable, the app can learn in memory.
+
+`ActiveProbes` is a separate opt-in. Its HTTP connectivity check can be
+observed or altered in transit. It reads up to 2 KiB and follows no redirect.
+A portal indication is advisory. DNS lookups and TCP probes reveal the
+selected destinations to the usual network intermediaries.
+
+`incident_history.summarize` constructs a separate shareable summary from
+fixed labels, times, counts and numeric measurements. A user reviews that
+summary before saving it locally. Search changes invalidate the preview.
+Times and durations may still reveal activity patterns. Local reports,
+journals and the diagnostic view can include sensitive details.
+
+### 13. Analysis and recovery controls
+
+- **Explain readings** compares retained incidents locally. On direct builds,
+  a configured local model receives aggregate counts, detection type and
+  durations through the loopback service. `insights._local` checks local
+  model metadata and skips known remote models. The local service operator
+  controls what that process stores or forwards. Use only a trusted service.
+- **Deferred analysis** starts off. `StateMachine.retry_deferred` can retry a
+  redacted request once after recovery using current credentials, redaction
+  settings and any required consent. The in-memory queue holds eight requests
+  at most, with a 24-hour limit. The local journal can contain the response.
+- **Assisted recovery** uses `RecoveryPolicy.approve` to check the pending
+  step, incident and current classification before running it. Observe and
+  assist use shipped checks. Automatic and resilient modes can execute trusted
+  custom scripts where supported. Session budgets and cooldowns cover ladder
+  attempts. They reset on restart and leave explicit manual controls separate.
+  `Failover.rollback` checks the reviewed order against the saved order and
+  current service list. No rollback covers arbitrary script effects.
+
+### 14. Direct updates
+
+`updates.check_for_updates` requires a supported direct bundle. Automatic
+updates start off. The client uses HTTPS to the fixed publisher host and
+sends a Premium order key only in the Premium download authorization header.
+It checks the image digest, Developer ID signature, team, edition and bundle
+identities, Gatekeeper approval and the offered version and build. The
+manifest and image share a source, so the digest alone cannot establish
+publisher identity. The app validates the staged candidate again before
+swapping it at quit. Protect the signing identity and order key separately.
 
 ## Residual risks
 
-1. **The installed NAT LaunchDaemon on the owner's Mac still runs a user-writable
-   script as root.** On 2026-09-14,
-   `/Library/LaunchDaemons/com.custom.router.nat.plist` pointed `ProgramArguments`
-   at `/Users/mitch/dev/net-dns-monitor/router/scripts/enable_nat.sh`, a file
-   owned by the user. `/Library/PrivilegedHelperTools/net-dns-monitor/` did not
-   exist. Any process running as that user can edit the script and have it run as
-   root within 60 s. The fix is to reinstall with the fixed installer; see
-   [runbooks/router-nat-recovery.md](runbooks/router-nat-recovery.md).
-2. **Peers are unauthenticated.** A host on an attached subnet can forge a peer,
-   change the fault-localization verdict and evict real peers.
+1. **Legacy NAT installations warrant review.** An old LaunchDaemon installed
+   on the owner's machine ran a user-writable script as root. The project
+   records its removal on 2026-10-05. Keep that retired stack disabled.
+   Other installations using the older installer may still have this risk.
+2. **Peer trust is limited.** Unsigned information is unverified. The group
+   key proves possession, and every holder can speak for another member.
 3. **The shell console runs any command as the user.** That is the feature. It
    adds no privilege beyond Terminal.app, but it can use the sudoers grant.
 4. **Redaction is case-sensitive and removes nothing by default.** With
@@ -467,15 +525,16 @@ Mitigations in the code:
    commands as root.** On 2026-09-14 a file existed at
    `/etc/sudoers.d/net-dns-monitor` on the owner's Mac, dated 2026-08-19. Its
    content was not read. See [runbooks/sudoers-grant.md](runbooks/sudoers-grant.md).
-7. **Two router stacks exist.** Which one is canonical is an owner decision. The
-   app's router refuses to run while the `router/` daemon is installed. Once that
-   daemon is removed, stopping the app's router turns off IP forwarding for the
-   whole machine.
-8. **Escalation runs on the run loop.** A slow Anthropic call holds the menu bar
-   during an incident, bounded by the 30 s timeout.
+7. **Two router implementations remain in source.** The app's router
+   refuses to run while the other daemon is installed. Stopping the app’s
+   router turns off IP forwarding for the whole machine.
+8. **A slow incident check delays the next one.** The timer schedules at
+   most one poll. The dashboard reports stale or failed monitoring separately.
 
 ## Not verified live
 
+- Physical Wi-Fi roaming, real captive portals, authenticated desktop groups,
+  third-party diagnosis and installation of an actual signed update.
 - Fleet reporting between two machines, including subnet broadcast and the Local
   Network prompt for the headless process.
 - The `networksetup -ordernetworkservices` write.
@@ -488,15 +547,15 @@ Mitigations in the code:
 
 - `FLEET_MACHINE_KEY` is a fourth environment/Keychain credential. The console
   child environment removes all names in `credentials.NAMES`. Removing saved
-  credentials confirms all four names before deletion; environment values remain
+  credentials leaves environment values
   independent. Fleet key registry writes use exclusive mode-0600 staging files,
   and cache identity includes file metadata so revocation is not hidden behind
   an unchanged timestamp alone (`fleet_keys.py`).
 - Fleet UDP is a separate administrator feature (`fleet_protocol.py`,
   `fleet_server.py`, `fleet_client.py`). Signed messages validate signature shape
   and finite timestamps before trusted actions. Unsigned mode remains an explicit
-  owner-selected trial policy; this maintenance does not introduce authentication
-  into the older LAN peer protocol. Bounded nested-packet recursion findings were
+  owner-selected trial policy. Desktop discovery uses the separate group
+  authentication described above. Bounded nested-packet recursion findings were
   retracted after baseline corroboration; they are not security evidence.
 - `remediation_scripts.py` executes owner-editable Python with injected context.
   This is trusted local code, not a Python sandbox. The confirmation shows the

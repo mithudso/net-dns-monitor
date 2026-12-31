@@ -18,6 +18,22 @@ Three tables:
 # --- settings --------------------------------------------------------------
 
 SETTING_TIPS = {
+    "recovery_mode": "Choose observe, assist, automatic or resilient. Resilient also allows configured service failover. Needs a restart.",
+    "repair_budget": "Maximum automatic or approved attempts per running monitor per hour. Zero blocks them. Needs a restart.",
+    "repair_cooldown_seconds": "Minimum wait before repeating a repair in this session. Needs a restart.",
+    "maintenance_window": "Local time range, including overnight. Leave blank for no maintenance window. Needs a restart.",
+    "recovery_notifications": "Send one recovery notice for a declared incident after healthy checks return.",
+    "peer_require_auth": "Require signed LAN messages. Set the same peer key on each Mac in Credentials. A saved key also enables this. Needs a restart.",
+    "performance_enabled": "Learn a local baseline for this connection and show sustained degradation.",
+    "performance_active_probes": "With performance enabled, check DNS latency, IPv4, IPv6 and Apple's captive portal endpoint.",
+    "performance_sensitivity": "Choose 0.5 to 2.0. Higher values warn sooner.",
+    "performance_baseline_rtt": "Compare latency with recent samples for this network.",
+    "performance_baseline_loss": "Compare packet loss with recent samples for this network.",
+    "performance_baseline_dns": "Compare DNS time with recent samples for this network.",
+    "performance_baseline_throughput": "Compare throughput with recent samples for this network.",
+    "deferred_analysis": "Hold up to eight redacted requests in memory for up to a day and retry once online. Permission is checked again.",
+    "local_ai_model": "Optional installed model name for offline Insights on this Mac. Uses only loopback and a sanitized summary.",
+    "automatic_updates": "Check daily and stage a verified update for installation at quit. Direct bundles only.",
     # Ping heartbeat
     "ping_host_v6": "First host pinged, over IPv6. Leave blank to skip the IPv6 ping.",
     "ping_host": "Host pinged every interval to prove the internet is reachable.",
@@ -135,6 +151,9 @@ SETTING_TIPS = {
 }
 
 GROUP_TIPS = {
+    "Recovery and alerts": "Configure recovery and alerts.",
+    "Performance intelligence": "Configure performance intelligence.",
+    "Analysis and updates": "Configure analysis and updates.",
     "Ping heartbeat": "The fast, cheap check that runs every few seconds.",
     "Incident detection": "The slower check that decides whether an incident has started.",
     "Resolution monitor": "Re-resolves names that have stalled before, to see whether they recover.",
@@ -328,6 +347,11 @@ CREDENTIAL_ENTRIES = [
         "Set fleet machine key…",
         "cred_FLEET_MACHINE_KEY",
         "Store this Mac's own fleet key in the Keychain. Create it on the server with: netdns fleet enroll <name>.",
+    ),
+    (
+        "Set shared peer key…",
+        "cred_NETDNS_PEER_KEY",
+        "Use the same private key on trusted Macs, at least 32 characters. Restart after changing it.",
     ),
     (
         "Remove saved credentials",

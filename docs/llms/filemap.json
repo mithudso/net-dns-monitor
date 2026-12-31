@@ -264,6 +264,14 @@
     "provenance": "[src: \"docs/DEVELOPMENT.md\"#L1]"
   },
   {
+    "path": "docs/DIRECT_RELEASE.md",
+    "role": "docs",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based docs retrieval entry. [asserted]",
+    "provenance": "[src: \"docs/DIRECT_RELEASE.md\"#L1]"
+  },
+  {
     "path": "docs/FLEET.md",
     "role": "docs",
     "importance": "high",
@@ -294,6 +302,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based docs retrieval entry. [asserted]",
     "provenance": "[src: \"docs/PRIVACY_POLICY.md\"#L1]"
+  },
+  {
+    "path": "docs/RELIABILITY.md",
+    "role": "docs",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based docs retrieval entry. [asserted]",
+    "provenance": "[src: \"docs/RELIABILITY.md\"#L1]"
   },
   {
     "path": "docs/REMEDIATION_SCRIPTS.md",
@@ -872,6 +888,22 @@
     "provenance": "[src: \"netdnsmonitor/history.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/incident_history.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/incident_history.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/insights.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/insights.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/interface_probe.py",
     "role": "source",
     "importance": "high",
@@ -928,6 +960,14 @@
     "provenance": "[src: \"netdnsmonitor/notifications.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/overview.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/overview.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/peer_net.py",
     "role": "source",
     "importance": "normal",
@@ -942,6 +982,22 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/peers.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/performance.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/performance.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/performance_probe.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/performance_probe.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/ping.py",
@@ -982,6 +1038,22 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/query_log.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/recovery.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/recovery.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/reliability.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/reliability.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/remediation_editor.py",
@@ -1214,6 +1286,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/ui_style.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/updates.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/updates.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/user_notify.py",
@@ -2024,6 +2104,14 @@
     "provenance": "[src: \"tests/test_dashboard.py\"#L1]"
   },
   {
+    "path": "tests/test_direct_release.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_direct_release.py\"#L1]"
+  },
+  {
     "path": "tests/test_distribution.py",
     "role": "test",
     "importance": "ordinary",
@@ -2120,12 +2208,28 @@
     "provenance": "[src: \"tests/test_history.py\"#L1]"
   },
   {
+    "path": "tests/test_incident_history.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_incident_history.py\"#L1]"
+  },
+  {
     "path": "tests/test_indexer_scripts.py",
     "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_indexer_scripts.py\"#L1]"
+  },
+  {
+    "path": "tests/test_insights.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_insights.py\"#L1]"
   },
   {
     "path": "tests/test_interface_probe.py",
@@ -2264,6 +2368,14 @@
     "provenance": "[src: \"tests/test_notifications.py\"#L1]"
   },
   {
+    "path": "tests/test_overview.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_overview.py\"#L1]"
+  },
+  {
     "path": "tests/test_peer_net.py",
     "role": "test",
     "importance": "ordinary",
@@ -2278,6 +2390,22 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_peers.py\"#L1]"
+  },
+  {
+    "path": "tests/test_performance.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_performance.py\"#L1]"
+  },
+  {
+    "path": "tests/test_performance_probe.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_performance_probe.py\"#L1]"
   },
   {
     "path": "tests/test_ping.py",
@@ -2326,6 +2454,22 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_record_demo.py\"#L1]"
+  },
+  {
+    "path": "tests/test_reliability.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_reliability.py\"#L1]"
+  },
+  {
+    "path": "tests/test_reliability_jobs.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_reliability_jobs.py\"#L1]"
   },
   {
     "path": "tests/test_remediation_editor.py",
@@ -2510,6 +2654,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_ui_windows.py\"#L1]"
+  },
+  {
+    "path": "tests/test_updates.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_updates.py\"#L1]"
   },
   {
     "path": "tests/test_user_notify.py",

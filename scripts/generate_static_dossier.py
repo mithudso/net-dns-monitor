@@ -183,6 +183,8 @@ def main() -> None:
         "- Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]\n"
         "- External effects: docs/external-calls.md; its numeric anchors are dated. "
         "[src: docs/external-calls.md#L1]\n"
+        "- Monitoring, recovery modes and private export. [src: docs/RELIABILITY.md#L1]\n"
+        "- Direct downloads, signatures and update verification. [src: docs/DIRECT_RELEASE.md#L1]\n"
         "- Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]\n"
         "- DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]\n"
         "- Storefront checkout and downloads. [src: storefront/README.md#L1]\n"

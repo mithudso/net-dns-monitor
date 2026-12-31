@@ -1,7 +1,7 @@
 # Net DNS Monitor
 Source: https://netdnsmonitor.com/
 
-<!-- llms-full grammar: mintlify. Verified-as-of: 2026-12-30 against storefront source. -->
+<!-- llms-full grammar: mintlify. Verified-as-of: 2026-12-31 against storefront source. -->
 
 > Net DNS Monitor watches connectivity and DNS from the macOS menu bar and records local incident reports when a connection fails.
 
@@ -13,9 +13,9 @@ Free includes DNS and connection monitoring, automatic logging and local inciden
 
 ## Installation and support
 
-Direct downloads require an Apple silicon Mac with Python 3.13 and internet access for the first setup. Unpack the source archive and follow the included installation guide to build and launch the app. The sandboxed Mac App Store edition uses Apple's installer when available and provides menu-bar checks and local incident reports. The home page shows current edition availability and pricing.
+For a direct Mac app, open the disk image on an Apple silicon Mac running macOS 26 or later and drag the app to Applications. Source ZIPs require an Apple silicon Mac with Python 3.13 and internet access for the first setup. Unpack the source archive and follow the included installation guide to build and launch the app. The sandboxed Mac App Store edition uses Apple's installer when available and provides menu-bar checks and local incident reports. The home page shows current edition availability and pricing.
 
-Keep your private order link after completing a Premium purchase. It provides access to the archive. Use the storefront's Support link if you need help.
+Keep your private order link after completing a Premium purchase. It provides access to your purchase. Use the storefront's Support link if you need help.
 
 # Privacy — Net DNS Monitor
 Source: https://netdnsmonitor.com/privacy/
@@ -25,3 +25,5 @@ Cloudflare serves the website and processes connection information such as IP ad
 The home page uses Google AdSense. Google and advertising partners may use cookies, web beacons, IP addresses, and similar identifiers. The privacy page links to Google's policy and to the Mac app's privacy policy.
 
 The app stores incident reports and logs on your Mac. Optional alerting and diagnostic integrations can send information to the services you configure.
+
+Direct Mac apps can check this site for version details and release notes. Automatic updates are optional. A Premium update download sends your private order key over HTTPS to confirm the purchase. These requests contain no incident reports.

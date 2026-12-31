@@ -17,6 +17,8 @@ network, subprocess, or API calls.
 
 import inspect
 import threading
+import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
@@ -38,6 +40,18 @@ LogWatcher = Callable[[], list]
 # because it stays on this machine. The bundle leaves it, and a long lookback on
 # a noisy machine returns thousands of lines.
 MAX_OUTBOUND_LOG_LINES = 200
+_DEFER_SECONDS = 24 * 60 * 60
+_TRANSPORT_ERRORS = frozenset(
+    {
+        "APIConnectionError",
+        "APITimeoutError",
+        "ConnectionError",
+        "TimeoutError",
+        "ConnectionResetError",
+        "ConnectionRefusedError",
+        "gaierror",
+    }
+)
 MAX_OUTBOUND_LOG_LINE_CHARS = 300
 # Probe and ladder results are unbounded too: a ladder step's outcome is raw
 # command output such as `scutil --dns`. Each is capped after redaction.
@@ -66,6 +80,9 @@ class StateMachine:
         sensitive_strings: Optional[list[str]] = None,
         failover_classifications: frozenset = DEFAULT_FAILOVER_CLASSIFICATIONS,
         custom_steps_fn: Optional[Callable[[str], list]] = None,
+        *,
+        deferred_analysis: bool = False,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.prober = prober
         self.repair_executor = repair_executor
@@ -87,6 +104,10 @@ class StateMachine:
                 else:
                     self._executor_takes_classification = False
         self.escalator = escalator
+        self.deferred_analysis = deferred_analysis
+        self._clock = clock
+        self._deferred: deque[tuple[float, str, dict]] = deque(maxlen=8)
+        self._queue_lock = threading.Lock()
         self.log_watcher = log_watcher or (lambda: [])
         self.flap_gate = FlapGate(failure_threshold, success_threshold)
         self.sensitive_strings = sensitive_strings or []
@@ -95,6 +116,8 @@ class StateMachine:
         # because a second probe seconds later can disagree with the one the gate
         # actually acted on, and then the verdict would explain a different event.
         self.last_probe: ProbeResult = {}
+        self.monitor_error = None
+        self.policy = None
         self.failover_classifications = failover_classifications
         # The user's custom remediation steps for a classification value. Read on
         # every incident, so an edit in the remediation editor applies to the
@@ -107,36 +130,46 @@ class StateMachine:
         # RLock, so a step that takes the lock on the tick's own thread re-enters
         # instead of deadlocking.
         self.lock = threading.RLock()
+        self.on_incident = None
 
     def tick(self) -> Optional[dict]:
-        probe = self.prober()
+        # A one-step approval must not race an automatic gate transition
+        # between its fresh probe and the repair it authorizes.
+        with self.lock:
+            return self._poll()
+
+    def _poll(self) -> Optional[dict]:
+        with self._queue_lock:
+            self._expire_deferred()
+        try:
+            probe = self.prober()
+        except Exception:
+            self.monitor_error = "Monitor could not complete its check"
+            raise
+        self.observed_at = time.time()
         self.last_probe = probe
-        classification = classify(probe.get("external_reachable"), probe.get("dns_ok"))
-        # Not probed is not failed (non-negotiable 2). A probe that positively
-        # confirmed one field and did not read the other is evidence of nothing,
-        # so it must not move the gate in either direction:
-        #   (True, None) / (None, True)    -> skip; the gate is left as it was
-        #   (False, None) / (None, False)  -> failure; the False half is real
-        #   (None, None)                   -> falls through as a failure: a
-        #                                     prober that read neither field is
-        #                                     broken, and that is worth escalating
-        # Scoring the first row as a failure declared an incident on a healthy
-        # network the moment `control_domain` was null with the shipped
-        # `domains: []`, and the gate could never recover, because no tick ever
-        # counted as a success.
-        if classification == Classification.UNCLASSIFIED and any(
-            probe.get(field) for field in ("external_reachable", "dns_ok")
-        ):
+        readings = (probe.get("external_reachable"), probe.get("dns_ok"))
+        classification = classify(*readings)
+        # A blank reading diagnoses the monitor, never the network. A real
+        # negative still counts when the other measurement is unavailable.
+        if classification == Classification.UNCLASSIFIED and False not in readings:
+            self.monitor_error = (
+                "Checks incomplete" if True in readings else "No measurements returned"
+            )
             return None
+        self.monitor_error = None
         ok = classification == Classification.HEALTHY
 
         prev_state = self.flap_gate.state
         state = self.flap_gate.record(ok)
+        if state == "healthy" and self.policy is not None:
+            self.policy.pending.clear()
         if not (prev_state == "healthy" and state == "incident"):
             return None
 
-        with self.lock:
-            return self._run_incident_pipeline(classification, probe)
+        if self.policy is not None:
+            self.policy.pending.clear()
+        return self._run_incident_pipeline(classification, probe)
 
     # The gate has already moved to "incident" when the pipeline starts, and it
     # reports only on that edge. So every injected call below fails as data: an
@@ -160,8 +193,14 @@ class StateMachine:
                 extra = []
         return ladder_for(classification, self.failover_classifications, extra)
 
-    def _run_step(self, step: LadderStep, classification: Classification) -> str:
+    def _run_step(
+        self, step: LadderStep, classification: Classification, *, approved: bool = False
+    ) -> str:
         try:
+            if self.policy is not None and not approved:
+                hold = self.policy.hold(step, classification.value)
+                if hold:
+                    return hold
             if not self._executor_takes_classification:
                 return self.repair_executor(step)
             return self.repair_executor(step, classification.value)
@@ -188,6 +227,47 @@ class StateMachine:
             return self.escalator(bundle)
         except Exception as exc:  # noqa: BLE001 - a failed API call must not cost the report
             return {"error": f"escalation raised {type(exc).__name__}"}
+
+    def _expire_deferred(self) -> None:
+        if not self.deferred_analysis:
+            self._deferred.clear()
+        while self._deferred and self._deferred[0][0] <= self._clock():
+            self._deferred.popleft()
+
+    def retry_deferred(self) -> str | None:
+        """One post-recovery attempt per request, on a separate worker.
+
+        Claim the item before the call, without holding a lock across a
+        network operation. Use the current escalator so consent withdrawal
+        and removed credentials apply even to an earlier incident.
+        """
+        with self._queue_lock:
+            self._expire_deferred()
+            if (
+                not self._deferred
+                or self.monitor_error
+                or self.flap_gate.state != "healthy"
+                or self.last_probe.get("external_reachable") is not True
+                or self.last_probe.get("dns_ok") is not True
+            ):
+                return None
+            _, stamp, bundle = self._deferred.popleft()
+        request = {
+            key: redact(value, self.sensitive_strings)
+            for key, value in bundle.items()
+            if key != "classification"
+        }
+        request["classification"] = bundle["classification"]
+        request["log_excerpts"].insert(
+            0, "Historical incident. Checks subsequently recovered. No repair cause is established."
+        )
+        result = self._escalate(request)
+        analysis = (
+            result.get("analysis") if isinstance(result, dict) and not result.get("error") else None
+        )
+        if not isinstance(analysis, str) or not analysis.strip():
+            return f"Deferred analysis unavailable for {stamp}. No further retries."
+        return f"Claude hypothesis for {stamp} · {redact(analysis, self.sensitive_strings)[:4000]}"
 
     def _outbound_bundle(
         self,
@@ -222,6 +302,8 @@ class StateMachine:
     def _run_incident_pipeline(self, classification: Classification, probe: ProbeResult) -> dict:
         started_at = datetime.now(timezone.utc)
 
+        if self.on_incident is not None:
+            self.on_incident(started_at.isoformat(), classification.value, probe)
         ladder_results = []
         repair_outcomes = []
         for step in self.ladder(classification):
@@ -244,11 +326,12 @@ class StateMachine:
         # The same rule as tick(): a recheck that confirmed one field and did
         # not read the other is evidence of nothing. It can neither claim the
         # incident resolved (so the report carries recheck_ok=None, not True)
-        # nor justify a paid escalation on a network that may be fine. A
-        # recheck that read neither field still escalates -- that is a broken
-        # prober, and the report records it as unresolved.
-        recheck_inconclusive = recheck_classification == Classification.UNCLASSIFIED and any(
-            recheck_probe.get(field) for field in ("external_reachable", "dns_ok")
+        # nor justify a paid escalation on a network that may be fine.
+        # Missing both readings is a monitor problem as well.
+        recheck_inconclusive = (
+            recheck_ran
+            and recheck_classification == Classification.UNCLASSIFIED
+            and False not in (recheck_probe.get("external_reachable"), recheck_probe.get("dns_ok"))
         )
         # A recheck that raised did not run: recheck_ok is None ("not probed"),
         # not False, so the report does not word it as a failed probe. It still
@@ -259,6 +342,8 @@ class StateMachine:
             else recheck_classification == Classification.HEALTHY
         )
 
+        if self.policy is not None and recheck_ok:
+            self.policy.pending.clear()
         log_excerpts = self._read_log_excerpts()
         escalation = None
         if not recheck_inconclusive and should_escalate(
@@ -266,9 +351,24 @@ class StateMachine:
             repair_attempted_or_na=True,
             recheck_ok=bool(recheck_ok),
         ):
-            escalation = self._escalate(
-                self._outbound_bundle(classification, probe, log_excerpts, ladder_results)
-            )
+            bundle = self._outbound_bundle(classification, probe, log_excerpts, ladder_results)
+            escalation = self._escalate(bundle)
+            # A missing key, consent refusal or unsuccessful HTTP response is
+            # not an outage. Retry only the transport errors the SDK reports.
+            error = escalation.get("error") if isinstance(escalation, dict) else None
+            if (
+                self.deferred_analysis
+                and isinstance(error, str)
+                and error.removeprefix("escalation raised ") in _TRANSPORT_ERRORS
+            ):
+                with self._queue_lock:
+                    self._deferred.append(
+                        (self._clock() + _DEFER_SECONDS, started_at.isoformat(), bundle)
+                    )
+                escalation = {
+                    **escalation,
+                    "deferred": "Queued for one retry after recovery in this session (24h maximum).",
+                }
 
         ended_at = datetime.now(timezone.utc)
         return build_report(

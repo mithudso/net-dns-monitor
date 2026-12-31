@@ -14,13 +14,13 @@ a run loop exists or not.
     probe      unicast, "are you still there"
     pong       unicast reply to a probe
 
-There is no notion of a leader, no shared state, and no commands. A peer can
-learn another peer's hostname and monitor status and nothing else.
+Each peer advertises an instance id, host, port, status and optional external
+reachability and DNS readings. There is no leader or remote command channel.
 
-Nothing here is authenticated. A peer's id, hostname, status and connectivity
-flags are whatever the sender chose to put in the datagram, and one peer's
-self-reported state can decide a localization verdict on its own. The verdict is
-a hint for a human, never an input to a repair.
+An optional shared Keychain credential authenticates all three message types.
+Configured peers use ndm-peer/2 exclusively. Legacy ndm-peer/1 is available
+only without a key. A shared key proves group membership, and any member can
+claim any id. Peer observations remain hints for a human, never repair inputs.
 
 **Liveness is just recency.** A pong updates `last_seen` exactly as an
 announcement does, so there is no separate health flag that could disagree with
@@ -47,17 +47,20 @@ attached to this machine's interfaces (loopback is always allowed). That limits
 who is recorded and who is sent a pong. It is not authentication: UDP source
 addresses can be forged.
 
-**What this trusts.** Messages are not authenticated. A sender on the local
-subnet can claim any id, including a known peer's, and report any status,
-`ext` and `dns`. Those values are stored and used by fault localization as
-reported. Received packets are parsed defensively (size cap, JSON only,
-protocol tag checked, every string sanitised by peers.py) and nothing in a
-packet is ever used as a path, a command, or an argument.
+**What this trusts.** Legacy messages have no authentication. A shared key
+adds integrity, a 30-second clock window and duplicate suppression for the
+life of this listener. Hostnames and connectivity remain visible on the LAN.
+Fault localization uses each accepted peer's self-reported observations.
+The listener caps packet sizes and checks protocol tags. The registry
+sanitizes received fields. Nothing in a packet becomes a path or a command.
 """
 
 import contextlib
+import hmac
 import ipaddress
 import json
+import math
+import secrets
 import socket
 import subprocess
 import threading
@@ -68,6 +71,9 @@ from typing import Callable, Optional
 from netdnsmonitor.peers import PeerRegistry, as_tristate, sanitise
 
 PROTOCOL = "ndm-peer/1"
+SIGNED_PROTOCOL = "ndm-peer/2"
+MAX_SKEW_SECONDS = 30
+MAX_NONCES = 4096
 ANNOUNCE = "announce"
 PROBE = "probe"
 PONG = "pong"
@@ -91,6 +97,65 @@ LOCAL_NETWORKS_TTL_SECONDS = 60.0
 LOCAL_NETWORKS_MISS_REFRESH_SECONDS = 5.0
 
 
+class _PeerAuth:
+    """Encode and verify group messages. The single reader owns the nonce cache."""
+
+    def __init__(self, shared_key: str, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        self._key = b""
+        if isinstance(shared_key, str) and len(shared_key.strip()) >= 32:
+            with contextlib.suppress(UnicodeError):
+                self._key = shared_key.encode("utf-8")
+        self._nonces: dict[str, float] = {}
+
+    @property
+    def valid(self) -> bool:
+        return bool(self._key)
+
+    def _signature(self, message: dict) -> str:
+        # The protocol tag, timestamp and nonce are all covered. The fleet
+        # protocol is separate and omitted from the store build.
+        body = json.dumps(message, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        return hmac.digest(self._key, body.encode("utf-8"), "sha256").hex()
+
+    def sign(self, message: dict) -> None:
+        if not self.valid:
+            raise ValueError("A shared peer key requires at least 32 characters")
+        message.update(proto=SIGNED_PROTOCOL, ts=self.clock(), nonce=secrets.token_hex(16))
+        message["sig"] = self._signature(message)
+
+    def accept(self, message: dict) -> bool:
+        if not self.valid or message.get("proto") != SIGNED_PROTOCOL:
+            return False
+        signature = message.pop("sig", None)
+        nonce = message.get("nonce")
+        sent = message.get("ts")
+        now = self.clock()
+        if (
+            not isinstance(signature, str)
+            or len(signature) != 64
+            or not signature.isascii()
+            or not isinstance(nonce, str)
+            or len(nonce) != 32
+            or any(ch not in "0123456789abcdef" for ch in nonce)
+            or isinstance(sent, bool)
+            or not isinstance(sent, (int, float))
+            or not math.isfinite(now)
+            or not math.isfinite(sent)
+            or abs(now - sent) > MAX_SKEW_SECONDS
+            or not hmac.compare_digest(signature, self._signature(message))
+        ):
+            return False
+        # A sender can be ahead of us. Retain until the signed timestamp
+        # expires, and never evict a live entry just to admit another.
+        if len(self._nonces) >= MAX_NONCES:
+            self._nonces = {k: v for k, v in self._nonces.items() if v >= now}
+        if nonce in self._nonces or len(self._nonces) >= MAX_NONCES:
+            return False
+        self._nonces[nonce] = sent + MAX_SKEW_SECONDS
+        return True
+
+
 def build_message(
     kind: str,
     self_id: str,
@@ -99,6 +164,8 @@ def build_message(
     port: int,
     external_reachable=None,
     dns_ok=None,
+    *,
+    auth: _PeerAuth | None = None,
 ) -> bytes:
     """Encode one message.
 
@@ -121,10 +188,12 @@ def build_message(
         message["ext"] = bool(external_reachable)
     if dns_ok is not None:
         message["dns"] = bool(dns_ok)
+    if auth is not None:
+        auth.sign(message)
     return json.dumps(message).encode("utf-8")
 
 
-def parse_message(payload: bytes) -> Optional[dict]:
+def parse_message(payload: bytes, *, auth: _PeerAuth | None = None) -> Optional[dict]:
     """Decode a datagram, or None if it is not a well-formed message of ours.
 
     Deliberately silent about malformed input: this socket is reachable by
@@ -134,10 +203,15 @@ def parse_message(payload: bytes) -> Optional[dict]:
     if not payload or len(payload) > MAX_DATAGRAM:
         return None
     try:
-        message = json.loads(payload.decode("utf-8", errors="replace"))
-    except ValueError:
-        return None
-    if not isinstance(message, dict) or message.get("proto") != PROTOCOL:
+        message = json.loads(payload.decode("utf-8", errors="strict" if auth else "replace"))
+        if not isinstance(message, dict):
+            return None
+        if auth is not None:
+            if not auth.accept(message):
+                return None
+        elif message.get("proto") != PROTOCOL or "sig" in message:
+            return None
+    except (ValueError, RecursionError, OverflowError):
         return None
     kind = message.get("t")
     if kind not in (ANNOUNCE, PROBE, PONG):
@@ -239,7 +313,10 @@ class PeerNetwork:
         on_change: Optional[Callable[[], None]] = None,
         state_fn: Optional[Callable[[], dict]] = None,
         local_networks_fn: Optional[Callable[[], Optional[list]]] = None,
+        shared_key: str | None = None,
+        clock: Callable[[], float] = time.time,
     ):
+        self._auth = _PeerAuth(shared_key, clock) if shared_key is not None else None
         self.registry = registry
         self.host = host
         self.bind_port = bind_port
@@ -271,12 +348,20 @@ class PeerNetwork:
 
     # --- lifecycle ---------------------------------------------------------
 
+    @property
+    def authenticated(self) -> bool:
+        """Whether the listener requires a valid group signature on every packet."""
+        return self._auth is not None and self._auth.valid
+
     def start(self) -> bool:
         """Bind and start listening. False if discovery could not start.
 
         Never raises. A monitor that refuses to run because a UDP port was busy
         would be worse than one running without peer discovery.
         """
+        if self._auth is not None and not self._auth.valid:
+            self.start_error = "A shared peer key requires at least 32 characters"
+            return False
         sock = None
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -392,6 +477,7 @@ class PeerNetwork:
             self.bind_port,
             external_reachable=state.get("external_reachable"),
             dns_ok=state.get("dns_ok"),
+            auth=self._auth,
         )
 
     # --- receiving ---------------------------------------------------------
@@ -457,7 +543,7 @@ class PeerNetwork:
         return any(ip in network for network in self._networks)
 
     def _handle(self, payload: bytes, address: str) -> None:
-        message = parse_message(payload)
+        message = parse_message(payload, auth=self._auth)
         if message is None or not message["id"]:
             return
         if message["id"] == self.registry.self_id:

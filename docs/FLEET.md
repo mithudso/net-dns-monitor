@@ -234,3 +234,27 @@ For embedding tests, run_headless accepts build_app_parts(config, capabilities).
 The factory supplies credential_store, state_machine, notifier and optionally
 failover. A stopped synthetic monitor and fake server/reporter isolate startup.
 The normal CLI continues using the existing default builders.
+
+## Desktop peer discovery uses a separate group key
+
+Desktop peers exchange announcements, probes and replies on UDP 45737 by
+default. Fleet enrollment has no effect on these messages. To authenticate
+a group, enable peer discovery on each trusted Mac, choose **Set shared peer
+key…**, save the same randomly generated secret of at least 32 characters
+on every Mac, enable `peer_require_auth` and restart each app. The credential name is
+`NETDNS_PEER_KEY`. Use a dedicated key and keep it out of configuration
+files. Rotate it on all remaining Macs when one leaves the group.
+
+With a key, the listener requires `ndm-peer/2` and HMAC-SHA256 on every
+message. It checks the timestamp against the local clock within 30 seconds
+and remembers nonces in memory. A full cache of 4,096 unexpired nonces
+temporarily prevents new arrivals. Restarting the listener clears the cache.
+Keep the Macs’ clocks synchronized. An invalid configured key disables
+discovery. A missing key also disables discovery when `peer_require_auth`
+is set. Without either, discovery uses the unauthenticated `ndm-peer/1`
+format. The two modes ignore each other.
+
+The signature proves that a group member sent the message. Every member can
+report any name or status. The hostname and health fields remain visible on
+the LAN. Treat peer observations as diagnostic hints and use individual
+fleet enrollment keys for central reporting.

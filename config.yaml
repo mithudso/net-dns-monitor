@@ -40,7 +40,8 @@ sensitive_strings: []
 reports_dir: "~/Library/Application Support/net-dns-monitor/reports"
 
 # Separately from the `domains` incident-detection list above: every
-# resolution_interval_seconds, the app re-resolves every domain that has ever
+# resolution_interval_seconds, the app checks its configured anchors and
+# re-resolves every domain that has ever
 # stalled -- read back out of resolution_log_path itself -- in parallel, and
 # appends the outcome to that same log as JSONL.
 resolution_log_path: "~/Library/Application Support/net-dns-monitor/resolution-log.jsonl"
@@ -456,3 +457,28 @@ dhcp_end: "192.168.10.200"
 # Open the console window on launch, docked below the log viewer on the right
 # of the screen. Set false to open it only from the menu or dashboard.
 auto_open_console: true
+
+# Recovery and alerts
+# observe, assist, automatic or resilient. See the reliability guide.
+# The budget is per running monitor per rolling hour. Maintenance uses
+# local HH:MM-HH:MM and can span midnight.
+recovery_mode: "automatic"
+repair_budget: 4
+repair_cooldown_seconds: 300
+maintenance_window: ""
+recovery_notifications: true
+peer_require_auth: false
+
+# Opt-in measurements. Additional active probes require both switches.
+performance_enabled: false
+performance_active_probes: false
+performance_sensitivity: 1.0
+performance_baseline_rtt: true
+performance_baseline_loss: true
+performance_baseline_dns: true
+performance_baseline_throughput: true
+
+# Analysis and updates
+deferred_analysis: false
+local_ai_model: ""
+automatic_updates: false

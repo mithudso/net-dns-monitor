@@ -56,6 +56,37 @@ from netdnsmonitor.ui_catalog import CONTROL_TIPS, GROUP_TIPS, SETTING_TIPS
 # wrong kind is the difference between 5 and "5" reaching bind() or a timer.
 GROUPS = [
     (
+        "Recovery and alerts",
+        [
+            ("recovery_mode", "Recovery mode", "str"),
+            ("repair_budget", "Repairs per hour", "int"),
+            ("repair_cooldown_seconds", "Cooldown per repair (seconds)", "int"),
+            ("maintenance_window", "Pause repairs (HH:MM-HH:MM)", "str"),
+            ("recovery_notifications", "Notify on confirmed recovery", "bool"),
+            ("peer_require_auth", "Require a shared peer key", "bool"),
+        ],
+    ),
+    (
+        "Performance intelligence",
+        [
+            ("performance_enabled", "Monitor network performance", "bool"),
+            ("performance_active_probes", "Additional connectivity checks", "bool"),
+            ("performance_sensitivity", "Warning sensitivity", "float"),
+            ("performance_baseline_rtt", "Learn latency baseline", "bool"),
+            ("performance_baseline_loss", "Learn packet loss baseline", "bool"),
+            ("performance_baseline_dns", "Learn DNS time baseline", "bool"),
+            ("performance_baseline_throughput", "Learn throughput baseline", "bool"),
+        ],
+    ),
+    (
+        "Analysis and updates",
+        [
+            ("deferred_analysis", "Retry diagnosis after recovery", "bool"),
+            ("local_ai_model", "Local Ollama model", "str"),
+            ("automatic_updates", "Automatic direct app updates", "bool"),
+        ],
+    ),
+    (
         "Ping heartbeat",
         [
             ("ping_host_v6", "IPv6 host to ping first (blank = off)", "str"),
@@ -244,6 +275,11 @@ GROUPS = [
 
 # Read once in App.__init__, so editing them changes nothing until a restart.
 NEEDS_RESTART = {
+    "recovery_mode",
+    "repair_budget",
+    "repair_cooldown_seconds",
+    "maintenance_window",
+    "peer_require_auth",
     "external_targets",
     "internal_targets",
     "reports_dir",

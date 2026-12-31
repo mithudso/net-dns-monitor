@@ -30,12 +30,12 @@ Empty package marker. No imports, no side effects.
 
 ### `netdnsmonitor/state_machine.py`
 
-Runs one poll: probe, classify, feed the anti-flap gate, and on the healthy-to-incident edge run the ladder, recheck, read log excerpts, escalate if still failing, and build the report. Holds `lock` (an `RLock`) around the pipeline.
+Runs one poll: probe, classify, feed the anti-flap gate, and on the healthy-to-incident edge run the ladder, recheck, read log excerpts, escalate if still failing, and build the report. Holds `lock` (an `RLock`) around the pipeline. Incomplete readings without a measured failure leave the gate unchanged. An optional in-memory queue retries transport failures once after recovery through the current escalator.
 
 - **Used by:** `app` (`StateMachine`).
 - **Imports:** package: `classifier`, `escalation`, `flap_gate`, `ladder`, `report`; stdlib with effects: `threading`.
-- **Side effects:** None of its own. `prober`, `repair_executor`, `escalator` and `log_watcher` are constructor arguments. Every injected call fails as data: a raising step becomes `failed: step raised <Class>`, a raising recheck becomes `unclassified`. Redacts and caps the outbound bundle (200 lines x 300 characters).
-- **Tests:** `tests/test_state_machine.py`.
+- **Side effects** The monitor injects `prober`, `repair_executor`, `escalator`, `log_watcher` and the retry clock. The outer poll guard handles probe exceptions. A step exception records its class, and a failed recheck leaves recovery unknown. Outbound evidence is redacted and log excerpts are capped at 200 lines of 300 characters each.
+- **Tests:** `tests/test_state_machine.py`, `tests/test_insights.py`, `tests/test_reliability.py`.
 
 ### `netdnsmonitor/classifier.py`
 
@@ -54,6 +54,15 @@ Runs one poll: probe, classify, feed the anti-flap gate, and on the healthy-to-i
 - **Imports:** package: none.
 - **Side effects:** Pure. Coerces each threshold with `int()` and clamps it to at least 1; `None` raises `TypeError` at construction.
 - **Tests:** `tests/test_flap_gate.py`.
+
+### `netdnsmonitor/recovery.py`
+
+Controls the monitor’s repair modes. Checks can run during a maintenance window. Repair attempts use a per-step cooldown and rolling hourly budget. Assist mode verifies that the incident, proposed step and diagnosis still match before running a confirmed action.
+
+- **Used by** `app` (`RecoveryPolicy`). The state machine and dashboard use the injected policy.
+- **Imports** `classifier`, `config`, `ladder`.
+- **Side effects** In-memory pending steps and attempt history. Time comes from `clock` and `local_time`. Approval uses the state machine’s lock, prober and repair executor.
+- **Tests** `tests/test_reliability.py`.
 
 ### `netdnsmonitor/ladder.py`
 
@@ -90,6 +99,15 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 - **Imports:** package: none; third-party: `anthropic`.
 - **Side effects:** Network call through the injected `client`. `anthropic` is imported only inside `default_client`. Errors keep the class name and HTTP status only.
 - **Tests:** `tests/test_anthropic_escalator.py`, `tests/test_router_window.py`.
+
+### `netdnsmonitor/insights.py`
+
+Compares the latest detection with earlier incidents of the same kind. It can show a repeated UTC hour and suggest a follow-up check. Optional local model output is labeled as a hypothesis.
+
+- **Used by** `reliability` (`explain`).
+- **Imports** `http.client` for the optional local model.
+- **Side effects** With an explicitly selected model, an injected `connection` targets loopback, verifies local model metadata and sends only counts, category and durations. No prompts are sent for an empty selection.
+- **Tests** `tests/test_insights.py`.
 
 ### `netdnsmonitor/report.py`
 
@@ -174,6 +192,24 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 - **Side effects:** Subprocess through `run_fn` (default `subprocess.run`).
 - **Tests:** `tests/test_net_stats.py`.
 
+### `netdnsmonitor/performance.py`
+
+Tracks fresh heartbeat and DNS readings by network. Learns medians for enabled metrics, reports sustained changes and compares loaded latency with idle latency. A performance warning does not advance the incident gate.
+
+- **Used by** `reliability` (`PerformanceMonitor`).
+- **Imports** `distribution`, `performance_probe`, `report_storage`.
+- **Side effects** Reads and atomically updates a bounded local baseline file using salted network fingerprints. Accepts `local_fn`, `active_fn`, `clock` and `writer`.
+- **Tests** `tests/test_performance.py`.
+
+### `netdnsmonitor/performance_probe.py`
+
+Reads local route, tunnel and Wi-Fi context where supported. Active checks separately measure DNS and address-family connectivity and look for captive portal interception under a shared deadline.
+
+- **Used by** `performance` (`local_context`, `ActiveProbes`).
+- **Imports** `http.client`, `socket`, `subprocess`, `threading` and lazy CoreWLAN access through `objc`.
+- **Side effects** Local commands and radio queries use `run_fn` and `wifi_fn`. Active workers use `resolve_fn`, `connect_fn` and `captive_fn`. The portal check contacts Apple without following redirects.
+- **Tests** `tests/test_performance_probe.py`, `tests/test_performance.py`.
+
 ### `netdnsmonitor/resolution_prober.py`
 
 `resolve_domains_parallel` resolves a batch of domains in a thread pool under one batch deadline and returns per-domain findings with elapsed time. Each worker pulls the next name only while time remains. Results stay in input order, including abandoned entries for late and unstarted lookups.
@@ -194,7 +230,7 @@ The ordered troubleshooting steps per classification (`NETWORK_LADDER`, `DNS_LAD
 
 ### `netdnsmonitor/stall_log.py`
 
-`select_stalled_domains` reads the resolution log and returns every domain that has ever stalled, least recently checked first.
+`select_stalled_domains` reads the resolution log and returns every domain that has ever stalled, least recently checked first. The app adds configured DNS anchors so the retry batch can start without historical stalls.
 
 - **Used by:** `app` (`select_stalled_domains`).
 - **Imports:** package: none.
@@ -321,6 +357,15 @@ The sudoers grant: builds and validates `/etc/sudoers.d/net-dns-monitor` (`sudoe
 - **Side effects:** File appends and `_atomic_write`. Time through `clock`. Write failures are silent.
 - **Tests:** `tests/test_history.py`.
 
+### `netdnsmonitor/incident_history.py`
+
+Searches retained episodes and standalone actions for the last 1, 7 or 30 days. Exact start times join incident reports. A unique legacy time match appears only as a possible report. Downtime counts overlapping intervals once. Shareable output uses fixed labels, times and numbers.
+
+- **Used by** `reliability` (`summarize`).
+- **Imports** `pathlib` for local file access.
+- **Side effects** Reads the supplied episode, report and journal paths. An in-progress episode and a reference time can be supplied in memory. The caller handles export.
+- **Tests** `tests/test_incident_history.py`, `tests/test_insights.py`, `tests/test_reliability.py`.
+
 ### `netdnsmonitor/peers.py`
 
 `PeerRegistry` records other copies of the app, buckets them by recency, and gives `localization_view` and `addresses_to_probe`. `save_record` and `load_record` persist it. `sanitise` cleans received strings.
@@ -332,12 +377,12 @@ The sudoers grant: builds and validates `/etc/sudoers.d/net-dns-monitor` (`sudoe
 
 ### `netdnsmonitor/peer_net.py`
 
-`PeerNetwork` announces this instance over UDP broadcast, probes known peers, answers pongs and feeds `PeerRegistry`. `build_message` and `parse_message` define protocol `ndm-peer/1`.
+`PeerNetwork` announces this instance over UDP broadcast, probes known peers, answers pongs and feeds `PeerRegistry`. Unsigned compatibility mode uses `ndm-peer/1`. A shared key selects `ndm-peer/2` with HMAC-SHA256, a 30-second clock window and a bounded replay cache. Signed listeners reject unsigned messages.
 
 - **Used by:** `app` (`PeerNetwork`, `broadcast_addresses`).
 - **Imports:** package: `peers`; stdlib with effects: `socket`, `subprocess`, `threading`.
-- **Side effects:** UDP socket and a daemon reader thread (tests run it over loopback). `ifconfig` through `run_fn`. Seams: `broadcast_fn`, `local_networks_fn`, `status_fn`, `state_fn`, `on_change`.
-- **Tests:** `tests/test_app_peer_wiring.py`, `tests/test_peer_net.py`.
+- **Side effects:** UDP socket and a daemon reader thread (tests run it over loopback). `ifconfig` through `run_fn`. Seams: `broadcast_fn`, `local_networks_fn`, `status_fn`, `state_fn`, `on_change`, `shared_key`, `clock`.
+- **Tests:** `tests/test_app_peer_wiring.py`, `tests/test_peer_net.py`, `tests/test_reliability.py`.
 
 ### `netdnsmonitor/localize.py`
 
@@ -361,7 +406,7 @@ The sudoers grant: builds and validates `/etc/sudoers.d/net-dns-monitor` (`sudoe
 
 ### `netdnsmonitor/credentials.py`
 
-`CredentialStore` finds `ANTHROPIC_API_KEY`, `SLACK_WEBHOOK_URL` and `SMTP_PASSWORD`: environment first, then Keychain. `describe` reports only where a value came from. `make_keychain_backend` loads the `SecItem*` functions from Security.framework through PyObjC.
+`CredentialStore` checks the environment before the Keychain for `ANTHROPIC_API_KEY`, `SLACK_WEBHOOK_URL`, `SMTP_PASSWORD`, `FLEET_MACHINE_KEY`, `NETDNS_PEER_KEY` and `NETDNS_PREMIUM_ORDER_KEY`. `describe` reports only where a value came from. `make_keychain_backend` loads the `SecItem*` functions from Security.framework through PyObjC.
 
 - **Used by:** `app` (`CredentialStore`, `NAMES`, `make_keychain_backend`).
 - **Imports:** package: none; third-party: `Foundation`, `objc`.
@@ -395,9 +440,18 @@ The sudoers grant: builds and validates `/etc/sudoers.d/net-dns-monitor` (`sudoe
 - **Side effects:** Reads the environment through `env`.
 - **Tests:** `tests/test_app_appstore_wiring.py`, `tests/test_app_settings_wiring.py`, `tests/test_cli.py`, `tests/test_distribution.py`, `tests/test_repair_executor.py`.
 
+### `netdnsmonitor/updates.py`
+
+Checks and stages updates for signed direct installations. The offered edition, version, build, checksum and signing identity must match. A normal quit rechecks the staged app and consent before exchanging directories.
+
+- **Used by** `reliability` (`is_supported`, `check_for_updates`, `apply_pending`).
+- **Imports** `credentials`, `distribution`, `http.client`, `subprocess`, `tempfile`, `threading`, `ctypes`.
+- **Side effects** HTTPS requests to the storefront, a temporary disk image, signature and Gatekeeper checks, a read-only mount and an atomic directory exchange. Tests inject `running`, `fetch`, `verify`, `copy_image`, `order_key`, `consent` and `swap`.
+- **Tests** `tests/test_updates.py`, `tests/test_direct_release.py`.
+
 ### `netdnsmonitor/_direct_edition.py`
 
-Supplies the direct edition marker. The release builder sets the value for each website package and the bundled module carries it into the locally built app.
+Supplies the direct edition marker. The release builder sets this value for each website package and self-contained disk image.
 
 - **Used by:** `distribution` (`EDITION`).
 - **Imports:** None.
@@ -408,12 +462,21 @@ Supplies the direct edition marker. The release builder sets the value for each 
 
 ### `netdnsmonitor/app.py`
 
-The rumps menu bar app (`NetDnsMonitorApp`, `main`). Wires every module to six timers plus a one-shot launch tick, builds the state machine, notifier, failover and escalator (`build_state_machine`, `build_notifier`, `build_escalator`), gates features on `distribution.Capabilities`, and owns the menu, the Start at Login agent and the worker queues.
+The rumps menu bar app (`NetDnsMonitorApp`, `main`). Wires every module to six timers plus a one-shot launch tick, builds the state machine, notifier, failover and escalator (`build_state_machine`, `build_notifier`, `build_escalator`), gates features on `distribution.Capabilities`, and owns the menu, the Start at Login agent and the worker queues. The timer calls `schedule_poll`. The main thread drains incident onset and completion events in order while diagnosis, report storage and automatic failback run on the poll worker.
 
 - **Used by:** No other module imports it.
-- **Imports:** package: `ai_consent`, `alert`, `anthropic_escalator`, `classifier`, `config`, `console`, `console_window`, `credentials`, `credentials_prompt`, `dashboard`, `distribution`, `dock_icon`, `domain_learner`, `escalation`, `failover`, `forensic_log`, `history`, `ladder`, `localize`, `log_watcher`, `mini_window`, `net_stats`, `notifications`, `peer_net`, `peers`, `ping`, `ping_monitor`, `privileges`, `prober`, `query_log`, `repair_executor`, `report_storage`, `resolution_log`, `resolution_prober`, `router`, `router_window`, `settings_window`, `stall_log`, `state_machine`, `status`, `system_log`; third-party: `AppKit`, `Foundation`, `rumps`, `yaml`; stdlib with effects: `plistlib`, `pwd`, `socket`, `subprocess`, `threading`.
+- **Imports:** package: `ai_consent`, `alert`, `anthropic_escalator`, `classifier`, `config`, `console`, `console_window`, `credentials`, `credentials_prompt`, `dashboard`, `distribution`, `dock_icon`, `domain_learner`, `escalation`, `failover`, `forensic_log`, `history`, `ladder`, `localize`, `log_watcher`, `mini_window`, `net_stats`, `notifications`, `peer_net`, `peers`, `ping`, `ping_monitor`, `privileges`, `prober`, `query_log`, `recovery`, `reliability`, `repair_executor`, `report_storage`, `resolution_log`, `resolution_prober`, `router`, `router_window`, `settings_window`, `stall_log`, `state_machine`, `status`, `system_log`; third-party: `AppKit`, `Foundation`, `rumps`, `yaml`; stdlib with effects: `plistlib`, `pwd`, `socket`, `subprocess`, `threading`.
 - **Side effects:** Everything, through module seams: `router_factory`, `capabilities`, `credential_store`, `consent_store`, `secret_prompt`, `choice_prompt`, `url_opener`, `privacy_policy_url_fn`, `router_run_fn`; `main` takes `app_factory` and `startup_alert`. Direct `subprocess.run` for `/usr/bin/open`. `tests/conftest.py` patches the module-level lookups it cannot inject.
 - **Tests:** `tests/conftest.py`, `tests/test_app_appstore_wiring.py`, `tests/test_app_console_wiring.py`, `tests/test_app_dashboard_wiring.py`, `tests/test_app_failover_wiring.py`, `tests/test_app_log_wiring.py`, `tests/test_app_notification_wiring.py`, `tests/test_app_peer_wiring.py`, `tests/test_app_ping_wiring.py`, `tests/test_app_privilege_wiring.py`, `tests/test_app_resolution_wiring.py`, `tests/test_app_router_wiring.py`, `tests/test_app_settings_wiring.py`, `tests/test_app_status_wiring.py`.
+
+### `netdnsmonitor/reliability.py`
+
+Connects the main-thread overview to background work. Manages setup, current readings, the network map, fleet state, performance, history, explanations, approval, rollback and direct updates. A changed filter invalidates export of the old preview.
+
+- **Used by** `app` (`ReliabilityController`).
+- **Imports** `forensic_log`, `incident_history`, `performance`, `report_storage`, `threading`, and lazy `fleet_store`, `insights`, `updates` and `rumps`.
+- **Side effects** Starts one worker per job kind and queues results. Writes the setup marker and reviewed summary through `_atomic_write`. Uses the supplied app’s capabilities, consent prompts and services.
+- **Tests** `tests/test_reliability.py`.
 
 ### `netdnsmonitor/status.py`
 
@@ -426,12 +489,21 @@ Menu bar title and status text: `status_state`, `build_title`, `format_stats`, `
 
 ### `netdnsmonitor/dashboard.py`
 
-The dashboard window (`DashboardWindow`): statistics, settings in force, graphs, the log pane and buttons for each troubleshooting step. `dashboard_sections` and `render_dashboard_text` are the testable text; `install_main_menu` builds the application menu and a standard Edit menu.
+`DashboardWindow` hosts the navigable pages. Diagnostics keeps the statistics, settings in force, graphs, log pane and buttons for each troubleshooting step. `dashboard_sections` and `render_dashboard_text` are the testable text; `install_main_menu` builds the application menu and a standard Edit menu.
 
 - **Used by:** `app` (`DashboardWindow`, `dashboard_sections`, `install_main_menu`, `render_dashboard_text`); `settings_window` (`_label`, `_make_button_target`).
-- **Imports:** package: `graphs`; third-party: `AppKit`, `objc`.
+- **Imports:** package: `graphs`, `overview`, `peers`, `status`, `ui_catalog`, `ui_style`; third-party: `AppKit`, `objc`.
 - **Side effects:** AppKit windows. Click failures print the class name and frames to stderr.
 - **Tests:** `tests/test_app_appstore_wiring.py`, `tests/test_app_console_wiring.py`, `tests/test_app_dashboard_wiring.py`, `tests/test_app_log_wiring.py`, `tests/test_app_peer_wiring.py`, `tests/test_app_privilege_wiring.py`, `tests/test_dashboard.py`.
+
+### `netdnsmonitor/overview.py`
+
+Builds scrollable Overview, History and Diagnostics pages with Settings access. Displays confidence, current evidence and next steps. Keeps filter and preview state in sync and exposes only the actions enabled by the controller.
+
+- **Used by** `dashboard` (`DashboardPages`).
+- **Imports** `ui_style`, `AppKit`.
+- **Side effects** Creates, arranges and updates native controls on the main thread. Actions are dispatched through the supplied callback.
+- **Tests** `tests/test_overview.py`, `tests/test_reliability.py`.
 
 ### `netdnsmonitor/graphs.py`
 

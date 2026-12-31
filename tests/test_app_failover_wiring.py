@@ -33,6 +33,7 @@ def config(**overrides):
 def enabled_config(**overrides):
     return config(
         failover_enabled=True,
+        recovery_mode="resilient",
         failover_preferred_service="AX88179B",
         failover_backup_service="Wi-Fi",
         **overrides,

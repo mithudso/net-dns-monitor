@@ -1970,3 +1970,25 @@ def test_separate_failover_instances_serialize_state_transaction(tmp_path):
     assert other.switch_now("preferred").startswith("ok:")
     assert other.switch_now("backup").startswith("ok:")
     assert FailoverStore(path).failback_paused is True
+
+
+def test_reviewed_rollback_restores_exact_order_and_expires(store):
+    runner = failed_over(store)
+    failover = build(store, runner)
+    reviewed = tuple(store.original_order)
+    assert "changed" in failover.rollback(tuple(reversed(reviewed)))
+    assert runner.order != ORDER
+    assert failover.rollback(reviewed).startswith("ok:")
+    assert runner.order == ORDER
+    assert "changed" in failover.rollback(reviewed)
+
+
+def test_reviewed_rollback_refuses_service_set_drift(store):
+    runner = failed_over(store)
+    failover = build(store, runner)
+    reviewed = tuple(store.original_order)
+    runner.order = runner.order[:-1]
+    previous = list(runner.applied_orders)
+    assert "changed" in failover.rollback(reviewed)
+    assert runner.applied_orders == previous
+    assert store.original_order is not None

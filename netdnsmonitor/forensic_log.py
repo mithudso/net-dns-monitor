@@ -115,6 +115,8 @@ class ForensicRecorder:
         reason: str = "",
         detail: str = "",
         result: str = "",
+        *,
+        report_started_at: Optional[str] = None,
     ) -> Optional[dict]:
         """Record one event. Returns the written paths when this closes an
         episode, otherwise None.
@@ -137,6 +139,14 @@ class ForensicRecorder:
             "result": result,
         }
 
+        if report_started_at:
+            event["report_started_at"] = report_started_at
+            try:
+                reported = datetime.fromisoformat(report_started_at)
+                if reported.tzinfo and reported <= datetime.fromisoformat(at):
+                    event["at"] = reported.isoformat()
+            except (TypeError, ValueError):
+                pass
         if kind == DOWN and self._episode is None:
             self._episode = {
                 "started_at": event["at"],
