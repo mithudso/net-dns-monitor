@@ -405,3 +405,11 @@ Run all of the deep optimizers on this repo, then run the repo-bootstrapper
 Delta: 1
 
 Implement all recommendations
+
+## v41 - 2026-12-31 - Direct download signing
+
+Delta: 1
+
+1. How do I get that?
+
+I completed both of those tasks

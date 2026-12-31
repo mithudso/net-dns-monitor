@@ -757,3 +757,34 @@ includes publishing matched storefront assets and privacy wording. Visible
 desktop and VoiceOver checks, two physical Macs, wireless roaming and
 privileged switching remain hardware checks. The local user guide and
 release procedure are in the reliability and direct release guides.
+
+## v42 - 2026-12-31 - Direct download signing
+
+Delta: 1
+
+Built private Free and Premium 1.1 (2) disk images for Apple silicon
+on macOS 26 or later from the clean PR 62 merge at `ccace4f1`.
+The Developer ID Application certificate paired with the existing key.
+Apple accepted both apps and both disk images without issues. Verified
+the four uploads against the notarization records, validated stapled
+tickets, checked signatures and Gatekeeper on the images and copied
+apps, and matched each release manifest to the final disk image.
+
+Final SHA-256 digests
+
+- Free `d9cac75c555d9538fd1b629ffa3b6757159f5c7a7ec378ef6d38f03189cf9cd1`
+- Premium `45ab96ea0aacdb906b2165eda8c08f29a881ec117a244d6b8efd8db5a236e207`
+
+Both copied apps matched the reviewed Python sources plus the intended
+edition stamp. Tested the edition restrictions in isolation. A local
+storefront rehearsal used the signed files and simulated orders to check
+the manifests, downloads, pinned purchases and refund handling. The
+app suite passed 3,418 tests with one optional launchd supervisor skip.
+DevSearch passed 70 tests and the storefront passed 10. Ruff and the
+documentation checks passed.
+
+The installers and Apple records remain private. No website, production
+downloads or Mac App Store releases changed. Before promoting, test
+Finder installation, first launch, Free restrictions, Premium features
+and the upgrade from the previous distribution on a clean Mac. Recheck
+the storefront assets, privacy wording and download settings at promotion.
