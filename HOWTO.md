@@ -61,14 +61,8 @@ cp config.yaml ~/.config/net-dns-monitor/config.yaml
 Edit `~/.config/net-dns-monitor/config.yaml` -- see
 [Configuration](#configuration) below for every key.
 
-(Optional) enable Claude escalation:
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-```
-
-Without that variable set, escalation is skipped and incident reports are
-still written -- they just won't have an LLM analysis section.
+Local monitoring and incident reports work without an API key. Before
+adding one, review [Claude escalation](#feature-claude-escalation).
 
 ## Configuration
 
@@ -80,7 +74,8 @@ below (from `netdnsmonitor/config.py`). Config file lives at
 |---|---|---|---|
 | `external_targets` | `[["1.1.1.1", 443], ["8.8.8.8", 443]]` | prober | Host/port pairs to TCP-connect to for "is the internet reachable" (any one succeeding counts) |
 | `internal_targets` | `[]` | prober | Same, but for your LAN (e.g. your router) -- tracked separately from external |
-| `domains` | `[]` | prober | Domains resolved every poll to decide `dns_ok`. Empty by default on purpose -- the app does **not** auto-detect "sites you visit". **Leaving this empty means `dns_ok` is always unknown, which the classifier treats as `unclassified` rather than `healthy` -- populate it with at least one real domain, or the status icon will eventually latch onto a permanent false incident.** |
+| `domains` | `[]` | prober | Additional names to resolve every poll. Leave empty to use the control domain and any learned names. |
+| `control_domain` | `"api.anthropic.com"` | prober | DNS check that runs even with Claude diagnosis off. Choose a name your network can resolve reliably. Set to `null` only if `domains` contains at least one name. |
 | `poll_interval_seconds` | `30` | main loop | How often the connectivity probe runs |
 | `failure_threshold` | `2` | flap gate | Consecutive failed probes before declaring an incident |
 | `success_threshold` | `2` | flap gate | Consecutive healthy probes before clearing an incident |
@@ -103,7 +98,7 @@ below (from `netdnsmonitor/config.py`). Config file lives at
 | `open_dashboard_at_launch` | `true` | dashboard | Open the window shortly after launch, ordered front without stealing focus |
 | `forensic_log_path` | `~/Library/Application Support/net-dns-monitor/forensic-log.jsonl` | forensic log | Append-only journal, written as each event happens |
 | `forensic_episodes_dir` | `~/Library/Application Support/net-dns-monitor/episodes` | forensic log | Per-episode `.md`/`.json` write-ups, produced on recovery |
-| `peer_discovery_enabled` | `true` | peer discovery | Announce on the LAN and look for other instances. `false` opens no socket and broadcasts nothing |
+| `peer_discovery_enabled` | `true` (direct), `false` (Mac App Store) | peer discovery | Announce on the LAN and look for other instances. `false` disables peer broadcasts and the peer listener. |
 | `peer_port` | `45737` | peer discovery | UDP port for announce/probe/pong |
 | `peer_announce_seconds` | `300` | peer discovery | Re-announce and heartbeat every known peer on this cadence |
 | `peer_current_seconds` | `600` | peer discovery | Heard from within this window counts as `current`. Two announce intervals, so one dropped broadcast is not a demotion |
@@ -213,12 +208,9 @@ python -m netdnsmonitor.app
 ```
 
 A status icon appears in the menu bar: 🟢 healthy / 🟡 flaky / 🔴 incident
-(see [Menu bar reference](#menu-bar-reference)). **This needs at least
-one entry in `domains` to work correctly** -- see the callout under
-[incident detection](#feature-incident-detection-and-auto-repair) below;
-with the shipped default (`domains: []`) the icon latches to a false
-incident within a couple of poll cycles even when the network is fine.
-Two independent timers start immediately:
+(see [Menu bar reference](#menu-bar-reference)). The default configuration
+checks DNS using the control domain. The app runs two independent DNS
+checks on separate schedules.
 
 1. **Connectivity poll** (`poll_interval_seconds`, default 30s) -- feeds
    incident detection.
@@ -299,30 +291,25 @@ Every `poll_interval_seconds`:
 
 1. **Probe** -- TCP-connects to `external_targets` / `internal_targets`
    (not ICMP ping, which is often filtered and gives false negatives) and
-   resolves each of `domains`.
+   checks DNS using the control domain, your configured names and any
+   names learned from failed lookups in the system log.
 2. **Classify** -- splits the result into `healthy`, `network` (can't reach
    anything), `dns` (reachable but names won't resolve), or `unclassified`
-   (either measurement is unavailable). **This is why `domains` cannot stay
-   empty in practice:** with the shipped default (`domains: []`), DNS
-   resolution is never checked, so that half of the classification is
-   always `None` -- every tick classifies as `unclassified`, never
-   `healthy`, and the anti-flap gate below eventually latches into a
-   permanent (and permanently uncleared) "unclassified issue" state even
-   when the network is completely fine. Add at least one real domain to
-   `domains` in your `config.yaml` to get accurate health status.
+   (either measurement is unavailable). If one measurement succeeds and
+   the other is unknown, the gate keeps its current state. A measured
+   failure or two missing measurements count as a failed poll.
 3. **Anti-flap gate** -- an incident is only declared after
    `failure_threshold` consecutive bad probes, and only cleared after
    `success_threshold` consecutive good ones, so a single missed check
    (laptop asleep, brief Wi-Fi roam) doesn't trigger the full pipeline.
 4. **Offline troubleshooting ladder** -- runs on the `healthy -> incident`
    transition, branching on classification:
-   - **Network ladder:** check interface state, check default route, renew
-     DHCP lease (stubbed, needs privilege), toggle network service (stubbed,
-     needs privilege).
-   - **DNS ladder:** check configured DNS servers, check `/etc/resolver`
-     overrides, flush DNS cache (real repair attempt), resolve a probe
-     domain against a public resolver (isolates "your resolver is broken"
-     from "DNS is broken everywhere," e.g. a captive portal).
+   - The **network ladder** checks the interface and default route. In
+     Premium, DHCP renewal requires an elevated grant covering that
+     interface. Toggling the network service stays manual.
+   - The **DNS ladder** checks the configured DNS servers and `/etc/resolver`
+     overrides, then compares results with a public resolver. Premium can
+     also attempt a DNS cache flush. See [Permissions](#permissions).
 5. **Recheck** -- re-probes after the ladder to see if the repair worked.
 6. **Escalate** (conditionally) -- see
    [Claude escalation](#feature-claude-escalation).
@@ -409,21 +396,31 @@ long-running install starts to matter for disk space.
 
 ## Feature: Claude escalation
 
-Escalation to the Claude API only fires after the offline ladder has run
-and a post-repair recheck *still* shows the incident unresolved -- never on
-first failure, so transient blips are never escalated. Because it needs
-working connectivity to reach the Anthropic API, it can only help with
-*partial* degradation, not a full outage; the incident report is written
-either way.
+After the offline ladder runs, the app rechecks connectivity. A healthy
+recheck skips Claude diagnosis, as does a recheck with one successful
+measurement and one unknown. A failure, two missing measurements or an
+error running the recheck can trigger diagnosis. If the app cannot reach
+Anthropic, it still writes a local report.
 
-- Enable by setting `ANTHROPIC_API_KEY`. Without it, escalation is skipped
-  and reported as `"error": "ANTHROPIC_API_KEY not set; skipped LLM escalation"`.
+- The direct app checks its own environment for `ANTHROPIC_API_KEY`, then
+  Keychain. A key from either source allows it to send
+  [incident data](docs/PRIVACY_POLICY.md#claude-diagnosis) to
+  Anthropic without another prompt. Without a key, the app records a
+  skipped diagnosis in the local report.
+- The bundled app launched by `scripts/start.sh` does not inherit your
+  terminal's exports. Use **Credentials → Set Anthropic API key…** to
+  save a key in Keychain. The Mac App Store edition also requires
+  **Allow Claude diagnosis…**. Use **Withdraw Claude permission** to
+  stop future requests in that edition.
 - Uses `claude-haiku-4-5-20251001` by default (a bounded
   classification/diagnosis task); falls back to `claude-sonnet-5-5` when
   local triage couldn't classify the incident at all (the harder case).
-- Everything sent is redacted first: every string in `sensitive_strings`
-  is replaced with `[REDACTED]` in the classification, probe results,
-  ladder results, and log excerpts before they leave the machine.
+- The default `sensitive_strings` list is empty, so diagnostic details
+  such as hostnames and network addresses can leave the Mac unchanged.
+  Add any values to mask before enabling diagnosis. The app replaces
+  exact, case-sensitive matches with `[REDACTED]` in outbound probe
+  results, ladder results and log excerpts. Local reports retain the
+  original values.
 
 ## Feature: incident reports
 
@@ -639,8 +636,9 @@ table so one step's output cannot break the rendering of every row after it.
 
 ## Feature: LAN peer discovery
 
-The app announces itself on the local network and looks for other copies of the
-monitor running on other machines.
+Peer discovery is on by default in direct builds and off by default in the
+Mac App Store edition. When enabled, it looks for other copies of the monitor
+on the local network.
 
 - **At launch** it announces (on the first sweep -- nothing about this blocks
   startup) and probes every host it remembers from the previous run.
@@ -649,12 +647,11 @@ monitor running on other machines.
 
 ### The protocol, in full
 
-    announce   broadcast, "I exist, here is my id, hostname and status"
+    announce   broadcast to introduce this monitor to nearby peers
     probe      unicast, "are you still there"
     pong       unicast reply to a probe
 
-There is no leader, no shared state, and no remote commands. A peer can learn
-another peer's hostname and monitor status, and nothing else.
+Peers exchange status directly. The protocol accepts no remote commands.
 
 ### The three buckets
 
@@ -674,9 +671,11 @@ run instead of waiting for one of them to announce.
 
 ### What this discloses, and how to turn it off
 
-Any host on the same LAN can learn this machine's hostname and whether its
-network is currently healthy. That is the point of the feature, but it is a
-disclosure:
+Each message includes the peer ID, hostname, monitor status and listening
+port. When known, it also reports whether this Mac can reach the internet
+and resolve DNS. Other machines on the LAN can see these broadcasts.
+The app does not authenticate peer reports. To stop discovery, set the
+following option and restart the app.
 
 ```yaml
 peer_discovery_enabled: false   # opens no socket, broadcasts nothing
@@ -733,8 +732,8 @@ open a discovery socket has its priorities backwards.
   - Independent of all three: if the most recent resolution-monitor batch
     (see [resolution monitor](#feature-dns-resolution-monitor-every-ever-stalled-domain))
     had any failed domain, the title gets a `N/total resolution fails`
-    suffix -- since a top-queried domain can stop resolving without
-    tripping the single configured `domains` check.
+    suffix. The list of previously stalled names can differ from the
+    names used for incident detection.
 - **"Open dashboard"** -- opens the window described in [Dashboard
   window](#dashboard-window): live statistics, the settings in force,
   discovered peers, and a button per troubleshooting step.
@@ -914,12 +913,13 @@ tested separately, on its own). The rest needs a real macOS run loop.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Menu bar title stuck on "starting..." | App hasn't completed its first poll tick yet | Wait one `poll_interval_seconds` cycle |
-| Menu bar stuck on 🔴 "unclassified issue" forever, even though the network is fine | `domains` is empty (the default) -- `dns_ok` is always unknown, `classify()` returns `unclassified` (never `healthy`), and the anti-flap gate latches into a permanent incident it can never clear | Add at least one real domain to `domains` in `config.yaml` |
-| No incident reports ever appear | `failure_threshold` not yet reached, or connectivity is actually fine (with `domains` populated) | Lower `failure_threshold` temporarily to test, or check `reports_dir` permissions |
+| Configuration rejected because both `domains` and `control_domain` are empty | DNS checks need at least one configured name | Restore the default control domain or add a reliable name to `domains` |
+| Menu bar shows "unclassified issue" | External reachability or DNS results are missing | Check the last report for missing probe results and fields listed in `deadline_skipped` |
+| No incident reports ever appear | The failure threshold has not been reached, or the app cannot save reports | Check recent probe results, `failure_threshold` and `reports_dir` permissions |
 | Resolution log never appears at all on a fresh install | Expected, and it will not self-correct: the selector reads the resolution log, and the only thing that writes that log is the job consuming the selector's output. No log means no domains, which means no findings, which means nothing is appended | See [the seeding limitation](#the-monitor-needs-a-seeded-log) -- the log has to be seeded once by something else |
 | Resolution log has no new entries | Nothing has crossed `resolution_stall_seconds` yet, so the retry list is empty | Lower `resolution_stall_seconds` to widen what counts as a stall |
 | Resolution records all say `outcome: "abandoned"` | The batch is hitting `resolution_batch_deadline_seconds` before the lookups return | Raise `resolution_max_workers`, raise `resolution_stall_seconds` to shrink the list, or raise the deadline (keeping it under `resolution_interval_seconds`) |
-| Escalation field shows an error instead of an analysis | `ANTHROPIC_API_KEY` not set, or the API call failed | Export the key; check the error string in the report's escalation field for the underlying cause |
+| Escalation field shows an error instead of an analysis | The app could not read a key, permission is missing, or the API call failed | Check the report's escalation field and review [Claude escalation](#feature-claude-escalation) |
 | `flush_dns_cache` reports `partial` | `dscacheutil -flushcache` succeeded but `killall -HUP mDNSResponder` was rejected | Expected and documented -- mDNSResponder runs as a different user; a signal from an unprivileged process is rejected regardless of the command's own permissions |
 | `scripts/start.sh` finishes with no visible menu bar icon | `open -n dist/Net-DNS-Monitor.app` failed silently, or the app errored before reaching rumps | Check `net-dns-monitor.log` in the repo root for the actual error |
 | `python setup.py py2app` fails with `[Errno 66] Directory not empty` | py2app's intermediate `build/` staging dir from a previous run wasn't cleaned (seen intermittently) | `scripts/start.sh` already does this before every build; if running the command by hand, `rm -rf build dist` first |

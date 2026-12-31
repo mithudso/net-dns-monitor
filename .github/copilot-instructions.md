@@ -30,12 +30,17 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt -c constr
 .venv/bin/python scripts/rotate_workflow_logs.py --dry-run # journal size check
 ```
 
-`.github/workflows/ci.yml` runs the same commands. `docs/SCRIPTS.md` lists the
-live one-shot checks the suite cannot cover.
+`.github/workflows/ci.yml` also runs the separate DevSearch and Node 24
+storefront suites. See `docs/TESTING.md`. Journal rotation is a local check.
+Use the static maps unless semantic queries, indexing or model execution
+have been separately authorized for the task.
 
 ## High-level Architecture
 
-One `rumps` process on the user's Mac, no server and no database.
+The menu bar app runs in one `rumps` process on the user's Mac.
+Direct builds also support headless monitoring and an optional UDP fleet
+server. DevSearch uses a separate SQLite catalog. The website Worker uses
+D1 for orders and R2 for downloads. Neither service is an app dependency.
 `netdnsmonitor/app.py` (`build_state_machine`) builds the state machine and
 injects its side effects as callables: the prober, the log watcher, the repair
 executor (which carries the failover) and the Claude escalator. Decision modules decide; injected

@@ -760,6 +760,11 @@ class SettingsWindow:
             AppKit.NSBackingStoreBuffered,
             False,
         )
+        # Keep room for the fixed-width option row and footer. Only the
+        # scrolling form gives up height when the window is shortened.
+        self.window.setContentMinSize_(
+            (WINDOW_WIDTH, CHROME_HEIGHT + app_row + min(visible_height, 5 * ROW_HEIGHT))
+        )
         self.window.setTitle_("Net-DNS-Monitor Settings")
         self.window.setReleasedWhenClosed_(False)
         self.window.center()
@@ -776,11 +781,13 @@ class SettingsWindow:
             ),
             9.5,
         )
+        self.notice.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin)
         outer.addSubview_(self.notice)
 
         scroll = AppKit.NSScrollView.alloc().initWithFrame_(
             AppKit.NSMakeRect(16, 52, WINDOW_WIDTH - 32, visible_height)
         )
+        scroll.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
         scroll.setHasVerticalScroller_(True)
         ui_style.style_pane(AppKit, scroll)
         document = AppKit.NSView.alloc().initWithFrame_(
@@ -813,6 +820,7 @@ class SettingsWindow:
                     )
                 )
                 field.setIdentifier_(key)
+                field.setAccessibilityLabel_(row_label.stringValue())
                 ui_style.tip(field, SETTING_TIPS[key])
                 document.addSubview_(field)
                 self.fields[key] = field
@@ -828,6 +836,7 @@ class SettingsWindow:
             button = AppKit.NSButton.alloc().initWithFrame_(
                 AppKit.NSMakeRect(WINDOW_WIDTH - 32 - (index + 1) * 104, 14, 96, 28)
             )
+            button.setAutoresizingMask_(AppKit.NSViewMinXMargin)
             button.setTitle_(title)
             ui_style.style_button(AppKit, button, prominent=action == "save")
             ui_style.tip(button, CONTROL_TIPS[action])
@@ -843,6 +852,7 @@ class SettingsWindow:
             AppKit, AppKit.NSMakeRect(16, 6, WINDOW_WIDTH - 32 - 2 * 104 - 16, 44), "", 9.5
         )
         ui_style.tip(self.status, CONTROL_TIPS["editor_status"])
+        self.status.setAutoresizingMask_(AppKit.NSViewWidthSizable)
         outer.addSubview_(self.status)
 
         self._add_app_options(AppKit, outer, visible_height + CHROME_HEIGHT)
@@ -883,6 +893,7 @@ class SettingsWindow:
                 control.setAction_("invoke:")
                 ui_style.style_button(AppKit, control)
                 x += 110
+            control.setAutoresizingMask_(AppKit.NSViewMinYMargin)
             control.setIdentifier_(action_id)
             ui_style.tip(control, tooltip)
             outer.addSubview_(control)

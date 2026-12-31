@@ -37,3 +37,15 @@ net-dns-monitor.log
 # Local Claude Code state (machine-specific settings/agents/worktrees)
 .claude/
 .venv-store/
+
+# Per-checkout harness state must stay out of the published source census.
+/.cdo/
+/.sweep/
+/.opencode/opencode.json
+
+# Local development overrides, Wrangler state and installed packages.
+.env.local
+.dev.vars
+.dev.vars.*
+.wrangler/
+node_modules/

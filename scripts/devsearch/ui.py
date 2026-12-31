@@ -271,19 +271,23 @@ def make_controller(state: Path, scope: str, search: Callable) -> Any:
             self.showResults_({"hits": [], "status": "Canceled."})
             self.focus_(None)
 
+        def setStatus_(self, text: str) -> None:
+            self.status.setStringValue_(text)
+            self.status.setToolTip_(text)
+
         def controlTextDidChange_(self, notification: Any) -> None:
             self.requests.cancel()
             self.hits = []
             self.table.reloadData()
             self.tableViewSelectionDidChange_(None)
-            self.status.setStringValue_("Press Return to search.")
+            self.setStatus_("Press Return to search.")
 
         def submit_(self, sender: Any) -> None:
             query = str(self.field.stringValue())
             self.controlTextDidChange_(None)
             if not query.strip():
                 return
-            self.status.setStringValue_("Searching…")
+            self.setStatus_("Searching…")
             mode = MODES[self.mode.indexOfSelectedItem()]
             self.requests.submit(lambda: search(state, query, mode, scope, 20))
 
@@ -291,8 +295,7 @@ def make_controller(state: Path, scope: str, search: Callable) -> Any:
             self.hits = data["hits"]
             self.table.reloadData()
             summary = f"{count_label(len(self.hits))}. {display_text(data['status'])}"
-            self.status.setStringValue_(summary)
-            self.status.setToolTip_(summary)
+            self.setStatus_(summary)
             if self.hits:
                 self.table.selectRowIndexes_byExtendingSelection_(
                     a.NSIndexSet.indexSetWithIndex_(0), False
@@ -343,7 +346,7 @@ def make_controller(state: Path, scope: str, search: Callable) -> Any:
                 board = a.NSPasteboard.generalPasteboard()
                 board.clearContents()
                 board.setString_forType_(location(hit), a.NSPasteboardTypeString)
-                self.status.setStringValue_("Location copied.")
+                self.setStatus_("Location copied.")
 
     controller = DevSearchController.alloc().init()
     controller.start()

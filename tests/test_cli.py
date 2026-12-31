@@ -49,6 +49,32 @@ def test_headless_uninstall_can_remove_an_agent_with_broken_yaml(tmp_path, monke
     assert output == [outcome]
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--no-start"],
+        ["--uninstall", "--no-start"],
+        ["--install", "--uninstall"],
+    ],
+)
+def test_headless_rejects_inconsistent_flags_before_acting(monkeypatch, flags):
+    from netdnsmonitor import headless
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid flags must not run the monitor or change a login job")
+
+    for action in (
+        "run_headless",
+        "uninstall_agent",
+        "install_agent",
+        "store_key_from_environment",
+    ):
+        monkeypatch.setattr(headless, action, unexpected)
+    output = []
+    assert main(["headless", *flags], output.append, load_config_fn=lambda _: {}) == 2
+    assert all(flag in output[0] for flag in flags)
+
+
 def collect():
     lines = []
     return lines, lines.append
@@ -407,6 +433,32 @@ def test_status_exits_nonzero_during_an_incident_in_both_output_modes(as_json):
     assert code == 1
     if as_json:
         assert json.loads(lines[0])["classification"] == "network"
+
+
+@pytest.mark.parametrize(
+    ("skipped", "expected"),
+    [([], "not probed"), (["dns_ok"], "incomplete at the probe deadline")],
+)
+def test_status_explains_missing_measurements_and_preserves_json(skipped, expected):
+    probe = {"external_reachable": True, "dns_ok": None}
+    if skipped:
+        probe["deadline_skipped"] = skipped
+        probe["domain_results"] = {"example.org": True}
+    for flags in ([], ["--json"]):
+        lines, out = collect()
+        result = cmd_status(
+            build_parser().parse_args(["status", *flags]),
+            {},
+            out,
+            context=NO_FAILOVER,
+            probe_fn=lambda: probe,
+        )
+        assert result == 1
+        if flags:
+            assert json.loads(lines[0])["probe"] == probe
+        else:
+            assert any(line.startswith("DNS") and expected in line for line in lines)
+            assert not any("FAILED" in line for line in lines)
 
 
 def test_status_exits_zero_when_healthy_in_json_mode():

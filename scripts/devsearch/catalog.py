@@ -308,22 +308,36 @@ class Catalog:
         return len(data)
 
     def pending(self, limit: int = 16) -> list[sqlite3.Row]:
+        # The state index would sort the entire backlog for every small batch.
+        # The partial index already excludes finished files and orders by due.
         return self.db.execute(
-            "SELECT * FROM files WHERE state IN ('pending','failed') AND due<=? ORDER BY due,touched LIMIT ?",
+            """SELECT * FROM files INDEXED BY backlog
+            WHERE state IN ('pending','failed') AND due<=? ORDER BY due,touched LIMIT ?""",
             (time.time(), limit),
         ).fetchall()
 
     def jobs(self, oldest: bool) -> tuple[list[bytes], list[str]]:
         order = "queued" if oldest else "priority DESC,queued"
         db = self.db
+        now = time.time()
+        # Read the head directly from the age or priority index. Filtering by
+        # due first makes SQLite sort the entire ready queue for each batch.
         rows = db.execute(
-            f"SELECT key FROM vectors WHERE data IS NULL AND due<=? ORDER BY {order} LIMIT 4",
-            (time.time(),),
+            f"SELECT key, due<=? AS ready FROM vectors WHERE data IS NULL ORDER BY {order} LIMIT 4",
+            (now,),
         ).fetchall()
+        if not all(row["ready"] for row in rows):
+            # A deferred retry must not block later jobs. The due index also
+            # avoids walking a large queue when every retry is in the future.
+            rows = db.execute(
+                f"SELECT key FROM vectors WHERE data IS NULL AND due<=? ORDER BY {order} LIMIT 4",
+                (now,),
+            ).fetchall()
         keys = []
         texts = []
         cached = {}
-        for (key,) in rows:
+        for job in rows:
+            key = job["key"]
             row = db.execute(
                 "SELECT f.p,f.sig,f.revision,c.a,c.b FROM chunks c JOIN files f ON c.file=f.id WHERE c.key=? LIMIT 1",
                 (key,),

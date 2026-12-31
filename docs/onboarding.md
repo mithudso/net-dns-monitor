@@ -4,8 +4,8 @@ A first day on this codebase, in order.
 
 1. **Read [CLAUDE.md](../CLAUDE.md).** The ten non-negotiables are the design,
    not style advice. Most past bugs broke one of them.
-2. **Set up and run the suite** ([DEVELOPMENT.md](DEVELOPMENT.md)). It runs
-   offline in under 30 seconds.
+2. **Set up and run the suite** ([DEVELOPMENT.md](DEVELOPMENT.md)). The app tests run
+   offline. See [TESTING.md](TESTING.md) for the two additional suites.
 3. **Read [ARCHITECTURE.md](ARCHITECTURE.md).** Follow one incident from
    `app.tick` through `state_machine`, `classifier`, `flap_gate`, `ladder`
    and `repair_executor` to `report` and `notifications`.

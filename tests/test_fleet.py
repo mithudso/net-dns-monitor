@@ -414,6 +414,31 @@ def test_incident_is_delivered_and_acked():
     assert "do-not-send" not in json.dumps(sent)
 
 
+@pytest.mark.parametrize(
+    ("escalation", "override", "expected"),
+    [
+        (None, None, False),
+        ({"error": "skipped: no key"}, None, False),
+        ({"error": "request failed", "analysis": "partial"}, None, False),
+        ({"analysis": "   "}, None, False),
+        ({"analysis": 123}, None, False),
+        ("invalid response", None, False),
+        ({"analysis": "local diagnostic text"}, None, True),
+        ({"analysis": "local diagnostic text"}, False, False),
+        (None, True, True),
+    ],
+)
+def test_fleet_escalation_requires_analysis_unless_overridden(escalation, override, expected):
+    transport = Transport()
+    client = reporter(transport)
+    client.incident(dict(REPORT, escalation=escalation), escalated=override)
+    assert client.flush() == 1
+    data = transport.sent[0][0]["data"]
+    assert data["escalated"] is expected
+    assert "local diagnostic text" not in json.dumps(data)
+    assert "skipped: no key" not in json.dumps(data)
+
+
 def test_unreachable_server_keeps_the_event_and_retries_in_order():
     transport = Transport(up=False)
     r = reporter(transport)
@@ -712,6 +737,48 @@ def test_inconclusive_first_poll_does_not_close_a_fleet_incident(tmp_path):
     assert monitor_instance.status() == "healthy"
     assert store.machines["mac-1"]["open_incident"] is None
     assert store.machines["mac-1"]["last_incident"]["inferred"] is True
+
+
+@pytest.mark.parametrize("missing", [None, {"external_reachable": True, "dns_ok": None}])
+def test_missing_poll_cannot_reuse_a_healthy_heartbeat(tmp_path, missing):
+    healthy = {"external_reachable": True, "dns_ok": True}
+    probes = iter([healthy, missing, healthy])
+
+    def probe():
+        reading = next(probes)
+        if reading is None:
+            raise OSError("no reading")
+        return reading
+
+    machine = StateMachine(probe, lambda _: "", lambda _: {})
+    instance = monitor(machine)
+    store = make_store(tmp_path)
+    instance.step()
+    assert instance.status() == "healthy"
+    feed(store, proto.INCIDENT, "previous", data={"classification": "dns"})
+
+    instance.step()
+    feed(store, proto.HELLO, "gap", data={"status": instance.status()})
+    assert instance.status() == "unknown"
+    assert store.machines["mac-1"]["open_incident"] is not None
+    assert machine.flap_gate.consecutive_successes == 1
+
+    instance.step()
+    feed(store, proto.HELLO, "fresh", data={"status": instance.status()})
+    assert instance.status() == "healthy"
+    assert store.machines["mac-1"]["open_incident"] is None
+
+
+def test_missing_poll_preserves_flaky_and_incident_warnings():
+    failed = {"external_reachable": True, "dns_ok": False}
+    skipped = {"external_reachable": True, "dns_ok": None}
+    # A new incident consumes one extra probe for the ladder recheck.
+    probes = iter([failed, skipped, failed, failed, skipped])
+    machine = StateMachine(lambda: next(probes), lambda _: "", lambda _: {})
+    instance = monitor(machine)
+    for expected in ("flaky", "flaky", "incident", "incident"):
+        instance.step()
+        assert instance.status() == expected
 
 
 def test_incident_is_saved_reported_and_recovery_follows():

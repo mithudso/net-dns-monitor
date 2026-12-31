@@ -368,8 +368,15 @@ def cmd_status(
         )
         return code
     out(f"Classification : {classification.value}")
-    out(f"External       : {probe.get('external_reachable')}")
-    out(f"DNS            : {probe.get('dns_ok')}")
+    for label, field in (("External", "external_reachable"), ("DNS", "dns_ok")):
+        value = probe.get(field)
+        if value is None:
+            value = (
+                "incomplete at the probe deadline"
+                if field in probe.get("deadline_skipped", ())
+                else "not probed"
+            )
+        out(f"{label:<15}: {value}")
     for domain, ok in (probe.get("domain_results") or {}).items():
         out(f"  {domain:<28} {'ok' if ok else 'FAILED'}")
     out("")
@@ -552,6 +559,9 @@ def cmd_headless(args, _config, out) -> int:
     """Run the monitor with no windows, or install it to run at login."""
     from netdnsmonitor import headless
 
+    if (args.install and args.uninstall) or (args.no_start and not args.install):
+        out("usage: headless [--install [--no-start] | --uninstall]")
+        return 2
     if args.uninstall:
         result = headless.uninstall_agent()
         out(result)

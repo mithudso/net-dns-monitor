@@ -1,7 +1,7 @@
 # net-dns-monitor — infrastructure retrieval map
-> Source: repository worktree · remote URL omitted @ ef82c75 dirty
-> Generated: 2026-12-15 by crawl-repo-to-llms v1.2.0 (partial static adapter)
-> Census: 318 enumerated / 0 deep-read / 318 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ ef4f077 dirty
+<!-- Generated 2026-12-30 by scripts/generate_static_dossier.py. Paths from repo root. -->
+> Census: 319 enumerated / 0 deep-read / 319 shallow · partial: census only; no deep cards or executable inventory
 
 - ".github/FUNDING.yml". [src: ".github/FUNDING.yml"#L1]
 - ".github/ISSUE_TEMPLATE/bug_report.md". [src: ".github/ISSUE_TEMPLATE/bug_report.md"#L1]
@@ -41,10 +41,6 @@
 - "scripts/devsearch/requirements.txt". [src: "scripts/devsearch/requirements.txt"#L1]
 - "scripts/devsearch/search.py". [src: "scripts/devsearch/search.py"#L1]
 - "scripts/devsearch/service.py". [src: "scripts/devsearch/service.py"#L1]
-- "scripts/devsearch/test_catalog.py". [src: "scripts/devsearch/test_catalog.py"#L1]
-- "scripts/devsearch/test_governor.py". [src: "scripts/devsearch/test_governor.py"#L1]
-- "scripts/devsearch/test_service.py". [src: "scripts/devsearch/test_service.py"#L1]
-- "scripts/devsearch/test_ui.py". [src: "scripts/devsearch/test_ui.py"#L1]
 - "scripts/devsearch/ui.py". [src: "scripts/devsearch/ui.py"#L1]
 - "scripts/devsearch/worker.py". [src: "scripts/devsearch/worker.py"#L1]
 - "scripts/generate_static_dossier.py". [src: "scripts/generate_static_dossier.py"#L1]

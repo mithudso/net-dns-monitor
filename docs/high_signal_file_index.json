@@ -1,15 +1,16 @@
 {
-  "generated_from": "Retained isolated maintenance worktree; factual static map refreshed 2026-11-12; no semantic indexing",
+  "generated_from": "Static source and workflow review on 2026-12-30. Selected entry points, no semantic indexing.",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
       "role": "infra",
       "importance": "critical",
-      "purpose": "CI: pinned Ruff on Ubuntu; offline pytest and static documentation checks on macOS; Python 3.13.",
+      "purpose": "CI runs pinned Ruff on Ubuntu, app and DevSearch tests and documentation checks on macOS with Python 3.13, and storefront tests on Ubuntu with Node 24.",
       "read_when": "A CI run fails, a tool or Python version changes, or a gate is added.",
       "entry_symbols": [
         "lint:",
-        "test:"
+        "test:",
+        "storefront:"
       ]
     },
     {
@@ -82,7 +83,9 @@
       "path": "dnsmasq/dnsmasq.conf",
       "role": "config",
       "importance": "high",
-      "purpose": "dnsmasq DHCP config for the router/ stack; port=0 so DNS stays with unbound. Symlinked from /opt/homebrew/etc on the owner's Mac."
+      "purpose": "dnsmasq DHCP config for the router/ stack; port=0 so DNS stays with unbound. Symlinked from /opt/homebrew/etc on the owner's Mac.",
+      "read_when": "Reviewing the separate router configuration or its manual checks.",
+      "entry_symbols": []
     },
     {
       "path": "docs/APP_STORE_CHECKLIST.md",
@@ -125,11 +128,27 @@
       "entry_symbols": []
     },
     {
+      "path": "docs/FLEET.md",
+      "role": "docs",
+      "importance": "high",
+      "purpose": "Fleet server and headless operations.",
+      "read_when": "Interpreting acknowledgements, status and retry limits.",
+      "entry_symbols": []
+    },
+    {
       "path": "docs/MCP.md",
       "role": "docs",
       "importance": "high",
       "purpose": "Optional developer retrieval architecture and actual MCP tool contract.",
       "read_when": "Working on this component or its documented contract.",
+      "entry_symbols": []
+    },
+    {
+      "path": "docs/PRIVACY_POLICY.md",
+      "role": "docs",
+      "importance": "high",
+      "purpose": "Local storage and outgoing data by edition.",
+      "read_when": "Checking consent or new information flows.",
       "entry_symbols": []
     },
     {
@@ -205,6 +224,14 @@
       "entry_symbols": []
     },
     {
+      "path": "docs/repo-bootstrap-audit-2026-12-30.md",
+      "role": "docs",
+      "importance": "high",
+      "purpose": "Optimizer scope, bootstrap results and outstanding checks.",
+      "read_when": "Resuming maintenance or reviewing evidence.",
+      "entry_symbols": []
+    },
+    {
       "path": "docs/runbooks/manual-failover.md",
       "role": "docs",
       "importance": "high",
@@ -235,6 +262,16 @@
       "purpose": "Empty package marker.",
       "read_when": "Never; it is empty.",
       "entry_symbols": []
+    },
+    {
+      "path": "netdnsmonitor/_direct_edition.py",
+      "role": "config",
+      "importance": "high",
+      "purpose": "Direct edition identity stamped by the package builder.",
+      "read_when": "Checking capabilities of source and website builds.",
+      "entry_symbols": [
+        "EDITION"
+      ]
     },
     {
       "path": "netdnsmonitor/ai_consent.py",
@@ -309,7 +346,7 @@
       "path": "netdnsmonitor/cli.py",
       "role": "cli",
       "importance": "critical",
-      "purpose": "python3 -m netdnsmonitor.cli: status, interfaces, bench, failover, priority, ladder, commands, run, guide, console.",
+      "purpose": "The netdns entry point for diagnostics, repairs, headless monitoring and fleet commands.",
       "read_when": "Adding or changing a CLI subcommand, its exit code, or its confirmation rules.",
       "entry_symbols": [
         "main",
@@ -318,7 +355,10 @@
         "cmd_failover",
         "cmd_priority",
         "cmd_ladder",
-        "cmd_run"
+        "cmd_run",
+        "cmd_headless",
+        "cmd_server",
+        "cmd_fleet"
       ]
     },
     {
@@ -523,7 +563,7 @@
       "path": "netdnsmonitor/fleet_client.py",
       "role": "source",
       "importance": "high",
-      "purpose": "The reporting side of fleet monitoring: send this machine's events to the central server and keep trying until it acknowledges them.",
+      "purpose": "Report machine status and retry unacknowledged incidents and resolutions from a bounded outbox.",
       "read_when": "Changing this component or its documented callers; consult docs/COMPONENTS.md.",
       "entry_symbols": [
         "default_transport",
@@ -1257,7 +1297,9 @@
       "path": "router/scripts/test_router.sh",
       "role": "script",
       "importance": "medium",
-      "purpose": "Read-only diagnostic suite for the router/ stack: forwarding sysctl, pf NAT anchor, dnsmasq/unbound liveness."
+      "purpose": "Read-only diagnostic suite for the router/ stack: forwarding sysctl, pf NAT anchor, dnsmasq/unbound liveness.",
+      "read_when": "Reviewing the separate router configuration or its manual checks.",
+      "entry_symbols": []
     },
     {
       "path": "ruff.toml",
@@ -1320,12 +1362,85 @@
       "entry_symbols": []
     },
     {
+      "path": "scripts/build_direct_release.py",
+      "role": "tooling",
+      "importance": "high",
+      "purpose": "Build the Free and Premium source archives.",
+      "read_when": "Changing package contents or edition stamping.",
+      "entry_symbols": [
+        "source_paths",
+        "build"
+      ]
+    },
+    {
       "path": "scripts/check_docs.py",
       "role": "tooling",
       "importance": "high",
       "purpose": "Static retrieval-path, dossier-parity and published-test-count guard.",
       "read_when": "Working on this component or its documented contract.",
-      "entry_symbols": []
+      "entry_symbols": [
+        "check_paths",
+        "collected_counts",
+        "check_test_counts",
+        "main"
+      ]
+    },
+    {
+      "path": "scripts/devsearch/__main__.py",
+      "role": "cli",
+      "importance": "high",
+      "purpose": "Workspace search commands and scoped MCP server.",
+      "read_when": "Changing CLI or tool results.",
+      "entry_symbols": [
+        "main",
+        "build_server"
+      ]
+    },
+    {
+      "path": "scripts/devsearch/catalog.py",
+      "role": "tooling",
+      "importance": "high",
+      "purpose": "SQLite workspace inventory, chunks and pending work.",
+      "read_when": "Changing file admission or queue selection.",
+      "entry_symbols": [
+        "Catalog",
+        "connection"
+      ]
+    },
+    {
+      "path": "scripts/devsearch/search.py",
+      "role": "tooling",
+      "importance": "high",
+      "purpose": "Scoped search, ranking and source verification.",
+      "read_when": "Checking exact results or lexical fallback.",
+      "entry_symbols": [
+        "search",
+        "lexical",
+        "semantic"
+      ]
+    },
+    {
+      "path": "scripts/devsearch/service.py",
+      "role": "tooling",
+      "importance": "high",
+      "purpose": "Workspace reconciliation and background scheduling.",
+      "read_when": "Checking pause, backlog or service progress.",
+      "entry_symbols": [
+        "Scheduler",
+        "run",
+        "status"
+      ]
+    },
+    {
+      "path": "scripts/devsearch/worker.py",
+      "role": "tooling",
+      "importance": "high",
+      "purpose": "Local encoder process and query socket.",
+      "read_when": "Checking worker health or retry policy.",
+      "entry_symbols": [
+        "Worker",
+        "query_vector"
+      ]
     },
     {
       "path": "scripts/generate_static_dossier.py",
@@ -1333,7 +1448,10 @@
       "importance": "high",
       "purpose": "Static source census with shallow cards; no source execution.",
       "read_when": "Working on this component or its documented contract.",
-      "entry_symbols": []
+      "entry_symbols": [
+        "census_paths",
+        "main"
+      ]
     },
     {
       "path": "scripts/install.sh",
@@ -1436,6 +1554,46 @@
         "PLIST",
         "OPTIONS"
       ]
+    },
+    {
+      "path": "storefront/README.md",
+      "role": "docs",
+      "importance": "high",
+      "purpose": "Direct package publishing and storefront configuration.",
+      "read_when": "Checking deployment prerequisites.",
+      "entry_symbols": []
+    },
+    {
+      "path": "storefront/payments.mjs",
+      "role": "library",
+      "importance": "high",
+      "purpose": "Stripe request and payment checks.",
+      "read_when": "Reviewing billing mode, prices or paid order validation.",
+      "entry_symbols": [
+        "stripe",
+        "paidStripeSession"
+      ]
+    },
+    {
+      "path": "storefront/worker.mjs",
+      "role": "entrypoint",
+      "importance": "high",
+      "purpose": "Worker routes for offers, orders and archive delivery.",
+      "read_when": "Checking availability and purchase flows.",
+      "entry_symbols": [
+        "handler",
+        "home",
+        "checkout",
+        "download"
+      ]
+    },
+    {
+      "path": "storefront/worker.test.mjs",
+      "role": "test",
+      "importance": "high",
+      "purpose": "Offline Worker tests with injected services.",
+      "read_when": "Verifying storefront changes.",
+      "entry_symbols": []
     },
     {
       "path": "tests/conftest.py",
@@ -1565,7 +1723,7 @@
         "test_recorder_reserves_pid_before_spawning_and_rejects_overlap",
         "test_linkage_rejects_missing_or_escaped_direct_dependencies",
         "test_rpath_cannot_follow_a_symlink_outside_bundle",
-        "test_cancelled_debounce_callback_does_not_consume_replacement",
+        "test_batch_timer_consumes_latest_generation_without_postponement",
         "test_unsupported_event_does_not_erase_pending_modification",
         "test_bootstrap_propagates_creation_failure_without_success",
         "test_dhcp_diagnostic_checks_active_range_fields",
@@ -1595,7 +1753,9 @@
       "path": "unbound/unbound.conf",
       "role": "config",
       "importance": "high",
-      "purpose": "Unbound resolver config for the router/ stack (192.168.4.1). Symlinked from /opt/homebrew/etc/unbound on the owner's Mac, so a change here reaches the live resolver at its next restart."
+      "purpose": "Unbound resolver config for the router/ stack (192.168.4.1). Symlinked from /opt/homebrew/etc/unbound on the owner's Mac, so a change here reaches the live resolver at its next restart.",
+      "read_when": "Reviewing the separate router configuration or its manual checks.",
+      "entry_symbols": []
     }
   ]
 }

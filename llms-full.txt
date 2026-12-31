@@ -1,14 +1,37 @@
-# net-dns-monitor — bounded guide, not concatenated source
-> Source: repository worktree · remote URL omitted @ ef82c75 dirty
-> Generated: 2026-12-15 by crawl-repo-to-llms v1.2.0 (partial static adapter)
-> Census: 318 enumerated / 0 deep-read / 318 shallow · partial: census only; no deep cards or executable inventory
+# net-dns-monitor — bounded guide to the source tree
+> Source: repository worktree · remote URL omitted @ ef4f077 dirty
+<!-- Generated 2026-12-30 by scripts/generate_static_dossier.py. Paths from repo root. -->
+> Census: 319 enumerated / 0 deep-read / 319 shallow · partial: census only; no deep cards or executable inventory
 
 - Product/setup: README.md. [src: README.md#L1]
 - Agent constraints and verification: CLAUDE.md. [src: CLAUDE.md#L1]
 - Runtime architecture: docs/ARCHITECTURE.md. [src: docs/ARCHITECTURE.md#L1]
 - Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]
 - External effects: docs/external-calls.md; its numeric anchors are dated. [src: docs/external-calls.md#L1]
-- Development-only semantic tools: docs/MCP.md. [src: docs/MCP.md#L1]
+- Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]
+- DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]
+- Storefront checkout and downloads. [src: storefront/README.md#L1]
 - Test strategy: docs/TESTING.md. [src: docs/TESTING.md#L1]
 - Known limitations: docs/known-issues.md. [src: docs/known-issues.md#L1]
 - Release evidence: docs/APP_STORE_CHECKLIST.md and docs/APP_STORE_REVIEW_RESPONSE.md. [src: docs/APP_STORE_CHECKLIST.md#L1] [src: docs/APP_STORE_REVIEW_RESPONSE.md#L1]
+
+**Critical paths**
+
+- CI runs pinned Ruff on Ubuntu, app and DevSearch tests and documentation checks on macOS with Python 3.13, and storefront tests on Ubuntu with Node 24. [src: .github/workflows/ci.yml]
+- The shipped default configuration. tests/test_config.py checks it equals config.DEFAULT_CONFIG. [src: config.yaml]
+- Exact pins for every package in the tested environment, transitive ones included. [src: constraints.txt]
+- The rumps menu bar app and main(): six timers plus a launch tick, the menu, windows, worker queues, and the Mac App Store capability gates. [src: netdnsmonitor/app.py]
+- The netdns entry point for diagnostics, repairs, headless monitoring and fleet commands. [src: netdnsmonitor/cli.py]
+- DEFAULT_CONFIG, load_config and validation; raises ConfigError naming the key. [src: netdnsmonitor/config.py]
+- The incident report data contract (build_report) and its Markdown rendering. [src: netdnsmonitor/report.py]
+- Test and lint tooling on top of requirements.txt: pytest and ruff, pinned. [src: requirements-dev.txt]
+- The four runtime dependencies, pinned exactly: rumps, anthropic, PyYAML, pyobjc-framework-Cocoa. [src: requirements.txt]
+- One-step install and upgrade: preflight, .venv, pinned dependencies, default config, py2app bundle, then net-dns-monitor-service install. [src: scripts/install.sh]
+- The per-user launchd supervisor; generates LaunchAgent com.mitchhudson.net-dns-monitor with KeepAlive on a flag file and logs to ~/Library/Logs/net-dns-monitor.launchd.log. [src: scripts/net-dns-monitor-service]
+- Development launcher: checks the environment, rebuilds the bundle when stale, refuses a second copy, launches with open -n. [src: scripts/start.sh]
+- py2app spec for Net-DNS-Monitor.app; NETDNS_BUILD=appstore switches to the store identity and LSEnvironment. [src: setup.py]
+
+**Further reading**
+
+- Inspect the remaining component descriptions and entry symbols. [src: docs/high_signal_file_index.json]
+- Check shallow paths against the complete static file list. [src: docs/llms/llms-filemap.txt]

@@ -25,6 +25,11 @@ report, because someone will act on it.
 - `scripts/` — start/install/service wrappers, `check_docs.py`,
   `rotate_workflow_logs.py`, the optional local semantic indexer, and
   `scripts/appstore/` for the Mac App Store build.
+- `scripts/devsearch/` — separate workspace search service. The checkout
+  indexer and workspace service use different stores. Use the static maps
+  by default. Semantic queries, indexing and model execution each need
+  separate authorization. See `docs/MCP.md`.
+- `storefront/` — Worker, static site, checkout and package downloads.
 - `router/`, `dnsmasq/`, `unbound/` — the separate router stack (see
   Known-unverified areas; two resolver configs are symlinked into Homebrew).
 - `packaging/appstore/` — store build inputs. `docs/` — the documentation suite;
@@ -94,10 +99,12 @@ report, because someone will act on it.
 ## Commands — before you claim a change works
 
 ```bash
-ruff check . && ruff format --check . && python3 -m pytest -q   # 3222 tests, offline
+ruff check . && ruff format --check . && python3 -m pytest -q   # 3249 tests, offline
 ```
 
-That is the CI gate (`.github/workflows/ci.yml`). An autouse fixture in
+CI also checks the documentation, runs the separate DevSearch suite on
+macOS and tests the storefront on Node 24. See `docs/TESTING.md` for the
+dependencies and commands. An autouse fixture in
 `tests/conftest.py` stubs the privilege probe (`sudo -n -k -l`, `ifconfig -l`,
 `route -n get default`) and the `log show` readers that app wiring would otherwise
 start. Another autouse fixture stubs `rumps.notification`: app wiring tests drive fake

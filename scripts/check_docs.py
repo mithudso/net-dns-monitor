@@ -14,12 +14,12 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from scripts.generate_static_dossier import census_paths
+    from scripts.generate_static_dossier import MIRRORS, census_paths
 except ModuleNotFoundError as exc:
     if exc.name != "scripts":
         raise
     # Direct `python scripts/check_docs.py` uses scripts/ as its import root.
-    from generate_static_dossier import census_paths
+    from generate_static_dossier import MIRRORS, census_paths
 
 ROOT = Path(__file__).resolve().parent.parent
 COUNT_DOCS = (
@@ -65,21 +65,33 @@ def check_paths(root: Path) -> list[str]:
         return errors
     paths = _paths(index.get("files"), index_name, errors)
     dossier = root / "docs/llms"
-    if dossier.exists():
+    checkout = (root / ".git").exists()
+    # The component check and file map must describe the same snapshot.
+    expected = None
+    if checkout:
+        try:
+            expected = set(census_paths(root))
+        except (OSError, subprocess.CalledProcessError) as exc:
+            errors.append(f"could not enumerate source census ({type(exc).__name__})")
+        if not dossier.is_dir():
+            errors.append("docs/llms: missing static dossier")
+    if dossier.is_dir():
+        for name in MIRRORS:
+            try:
+                if (root / name).read_bytes() != (dossier / name).read_bytes():
+                    errors.append(f"{name} differs from docs/llms/{name}")
+            except OSError as exc:
+                errors.append(f"{name}: cannot compare dossier copies ({type(exc).__name__})")
         cards = _read_json(dossier / "filemap.json", errors)
         manifest = _read_json(dossier / "manifest.json", errors)
         card_paths = _paths(cards, "docs/llms/filemap.json", errors)
         paths.extend(card_paths)
-        if (root / ".git").exists():
-            try:
-                expected = set(census_paths(root))
-            except (OSError, subprocess.CalledProcessError) as exc:
-                errors.append(f"could not enumerate source census ({type(exc).__name__})")
-            else:
-                for missing in sorted(expected - set(card_paths)):
-                    errors.append(f"census missing current source: {missing}")
-                for extra in sorted(set(card_paths) - expected):
-                    errors.append(f"census includes excluded or obsolete source: {extra}")
+        if expected is not None:
+            current = set(card_paths)
+            for missing in sorted(expected - current):
+                errors.append(f"census missing current source: {missing}")
+            for extra in sorted(current - expected):
+                errors.append(f"census includes excluded or obsolete source: {extra}")
         if isinstance(manifest, dict):
             if manifest.get("enumerated") != len(card_paths):
                 errors.append("docs/llms/manifest.json: census differs from filemap count")
@@ -108,21 +120,20 @@ def check_paths(root: Path) -> list[str]:
             errors.append(f"index path escapes repository: {relative}")
         elif not candidate.is_file():
             errors.append(f"index path does not exist: {relative}")
-    if (root / ".git").exists():
-        errors.extend(check_component_map(root))
+    if expected is not None:
+        errors.extend(check_component_map(root, expected))
     errors.extend(check_tool_pins(root))
     return errors
 
 
-def check_component_map(root: Path) -> list[str]:
+def check_component_map(root: Path, paths: set[str]) -> list[str]:
     """Every current runtime module must have a factual component entry."""
     document = root / "docs/COMPONENTS.md"
     if not document.is_file():
         return ["docs/COMPONENTS.md: missing component map"]
     try:
-        paths = census_paths(root)
         text = document.read_text(encoding="utf-8")
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, UnicodeError) as exc:
         return [f"could not check component map ({type(exc).__name__})"]
     documented = {
         match[1]
@@ -131,7 +142,7 @@ def check_component_map(root: Path) -> list[str]:
     }
     return [
         f"component map missing current module: {path}"
-        for path in paths
+        for path in sorted(paths)
         if path.startswith("netdnsmonitor/") and path.endswith(".py") and path not in documented
     ]
 
@@ -195,6 +206,8 @@ def check_test_counts(root: Path, counts: Counter) -> list[str]:
             documented += re.findall(r"\| \*\*(\d+)\*\* \| \*\*total\*\* \|", text)
             rows = re.findall(r"\| (\d+) \| `(test_[^`]+\.py)` \|", text)
             published = {name: int(count) for count, name in rows}
+            if len(published) != len(rows):
+                errors.append(f"{relative}: duplicate test file rows")
             for name in sorted(set(published) | set(counts)):
                 if published.get(name) != counts.get(name):
                     errors.append(
@@ -211,24 +224,44 @@ def check_test_counts(root: Path, counts: Counter) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--collect-tests", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--collect-tests", action="store_true", help="validate published counts")
+    mode.add_argument(
+        "--show-counts", action="store_true", help="print only the current Markdown table"
+    )
     args = parser.parse_args(argv)
-    errors = check_paths(ROOT)
-    if args.collect_tests:
-        result = subprocess.run(
-            [sys.executable, "-m", "pytest", "--collect-only", "-q"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-            check=False,
-        )
-        if result.returncode:
-            errors.append("pytest collection failed; run python -m pytest --collect-only -q")
+    errors = [] if args.show_counts else check_paths(ROOT)
+    if args.collect_tests or args.show_counts:
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "pytest", "--collect-only", "-q"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            errors.append("pytest collection timed out after 120 seconds")
+        except OSError as exc:
+            errors.append(f"could not start pytest collection ({type(exc).__name__})")
         else:
-            errors.extend(check_test_counts(ROOT, collected_counts(result.stdout)))
+            counts = collected_counts(result.stdout)
+            if result.returncode:
+                errors.append("pytest collection failed; run python -m pytest --collect-only -q")
+            elif not counts:
+                errors.append("pytest collection returned no test node IDs")
+            elif args.show_counts:
+                print("| Tests | File |")
+                print("|---|---|")
+                for count, name in sorted(((n, key) for key, n in counts.items()), reverse=True):
+                    print(f"| {count} | `{name}` |")
+                print(f"| **{counts.total()}** | **total** |")
+                return 0
+            else:
+                errors.extend(check_test_counts(ROOT, counts))
     if errors:
         print("Documentation check failed:", file=sys.stderr)
         for error in errors:

@@ -27,3 +27,13 @@ limit would need a separate owner decision about preserving ever-stalled evidenc
 Run the offline suite after changing concurrency, queue admission or compaction.
 Tests establish the bounded-work contract with injected dependencies. They do
 not establish current throughput, real VPN behavior, or App Store sandbox access.
+
+## Workspace search
+
+DevSearch keeps its own SQLite catalog. Eligible file retries use the
+`(due, touched)` index. Embedding work tries queue order first and falls back
+to due-time filtering if deferred retries would hide eligible work. Exact
+search narrows the file path range before checking chunk text. Search verifies
+the current source digest before returning an excerpt. The offline fixtures in
+`scripts/devsearch/test_catalog.py` exercise the plans and ordering without a
+live index. See [MCP.md](MCP.md) for the two independent services.

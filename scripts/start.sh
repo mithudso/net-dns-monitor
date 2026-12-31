@@ -84,7 +84,7 @@ ok "venv ready"
 mkdir -p "$CONFIG_DIR"
 if [[ ! -f "$CONFIG_FILE" ]]; then
     cp "$REPO_DIR/config.yaml" "$CONFIG_FILE"
-    echo "..   wrote recommended defaults to $CONFIG_FILE -- edit 'domains:' before relying on health status"
+    info "wrote recommended defaults to $CONFIG_FILE"
 fi
 ok "config present at $CONFIG_FILE"
 
@@ -153,22 +153,14 @@ else:
         '"The monitor needs a seeded log".'
     )
 if not config["domains"]:
-    print(
-        "WARN domains: is empty -- dns_ok will always be unknown, classify() will "
-        "return unclassified (never healthy), and the status icon will latch to a "
-        "false incident it can never clear. Add at least one real domain to "
-        f"{config_file} (see HOWTO.md Troubleshooting)."
-    )
+    print(f"OK   DNS checks use the control domain. Add optional domains in {config_file}.")
 PYEOF
 
-if [[ -z "${ANTHROPIC_API_KEY:-}" ]]; then
-    info "ANTHROPIC_API_KEY not set -- Claude escalation will be skipped (reports still saved)"
-else
-    # `open -n` does not pass this shell's environment to the app, so a value
-    # here proves nothing about the app. It reads credentials from the
-    # Keychain (Settings -> credentials), or from launchd's own environment.
-    info "ANTHROPIC_API_KEY is set in this shell only -- the app launched below does not inherit it; store it in Settings -> credentials (Keychain) to enable Claude escalation"
+if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
+    info "If ANTHROPIC_API_KEY is set in this shell only, the app launched by open won't see it."
 fi
+info "Claude diagnosis can send incident data to Anthropic if the app finds a key in its environment or Keychain. Manage saved keys in the Credentials menu."
+info "Review sensitive_strings before enabling diagnosis. The default list redacts nothing."
 
 APP_BUNDLE="$REPO_DIR/dist/Net-DNS-Monitor.app"
 APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Net-DNS-Monitor"

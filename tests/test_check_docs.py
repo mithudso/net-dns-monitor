@@ -195,3 +195,75 @@ def test_static_census_excludes_even_tracked_ignored_private_files(tmp_path, mon
     generator.main()
     cards = json.loads((tmp_path / "docs/llms/filemap.json").read_text())
     assert "private.txt" not in {card["path"] for card in cards}
+
+
+def test_dossier_and_components_use_one_git_snapshot(tmp_path, monkeypatch):
+    _git_fixture(tmp_path, monkeypatch)
+    _dossier(tmp_path, [])
+    calls = []
+    monkeypatch.setattr(
+        checker, "census_paths", lambda root: calls.append(root) or ["netdnsmonitor/new.py"]
+    )
+    errors = checker.check_paths(tmp_path)
+    assert calls == [tmp_path]
+    assert "component map missing current module: netdnsmonitor/new.py" in errors
+    assert "census missing current source: netdnsmonitor/new.py" in errors
+
+
+def test_root_guides_must_match_generated_copies(tmp_path):
+    _index(tmp_path, [])
+    _dossier(tmp_path, [])
+    (tmp_path / "llms.txt").write_text("stale\n")
+    (tmp_path / "docs/llms/llms.txt").write_text("current\n")
+    assert "llms.txt differs from docs/llms/llms.txt" in checker.check_paths(tmp_path)
+
+
+def test_missing_dossier_in_checkout_is_reported(tmp_path, monkeypatch):
+    _git_fixture(tmp_path, monkeypatch)
+    assert "docs/llms: missing static dossier" in checker.check_paths(tmp_path)
+
+
+def test_duplicate_test_rows_cannot_hide_stale_counts(tmp_path):
+    _count_docs(tmp_path, 1, "| 99 | `test_a.py` |\n| 1 | `test_a.py` |")
+    assert any(
+        "duplicate" in error
+        for error in checker.check_test_counts(tmp_path, Counter({"test_a.py": 1}))
+    )
+
+
+def test_show_counts_prints_paste_ready_table_without_checking_old_docs(monkeypatch, capsys):
+    output = "tests/test_a.py::test_one\ntests/test_b.py::test_one\ntests/test_b.py::test_two\n"
+    monkeypatch.setattr(
+        checker.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, output)
+    )
+    assert checker.main(["--show-counts"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "| Tests | File |",
+        "|---|---|",
+        "| 2 | `test_b.py` |",
+        "| 1 | `test_a.py` |",
+        "| **3** | **total** |",
+    ]
+
+
+def test_show_counts_never_prints_partial_collection_on_failure(monkeypatch, capsys):
+    monkeypatch.setattr(
+        checker.subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(a, 2, "tests/test_a.py::test_one\n"),
+    )
+    assert checker.main(["--show-counts"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "collection failed" in captured.err
+
+
+def test_collection_timeout_fails_with_diagnosis(monkeypatch, capsys):
+    monkeypatch.setattr(checker, "check_paths", lambda root: [])
+
+    def expire(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(checker.subprocess, "run", expire)
+    assert checker.main(["--collect-tests"]) == 1
+    assert "timed out" in capsys.readouterr().err

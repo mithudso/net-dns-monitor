@@ -88,7 +88,6 @@ def test_dossier_preserves_literal_git_paths_and_tracked_deletions(
         (tmp_path / filename).write_text("x")
     monkeypatch.setattr(dossier, "ROOT", tmp_path)
     monkeypatch.setattr(dossier, "OUT", tmp_path / "docs/llms")
-    monkeypatch.setattr(dossier, "ADDITIONS", ())
 
     def git_output(argv, **kwargs):
         assert argv[0] == "git"

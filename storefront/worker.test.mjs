@@ -126,6 +126,8 @@ test("search discovery serves only canonical public pages and preserves private 
   }
   const locations = [...discovery.get("/sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
   assert.deepEqual(locations, [origin + "/", origin + "/privacy/"]);
+  const sources = [...discovery.get("/llms-full.txt").matchAll(/^# [^\n]+\n+Source: (\S+)$/gm)];
+  assert.deepEqual(sources.map((match) => match[1]), locations);
   for (const location of locations) {
     const destination = await hit(location);
     assert.equal(destination.status, 200);
@@ -151,6 +153,49 @@ test("search discovery serves only canonical public pages and preserves private 
   assert.match(await privateOrder.text(), /noindex,nofollow/);
   assert.equal((await hit("/download/premium")).status, 405);
   assert.equal((await hit("/not-a-real-page")).status, 404);
+});
+
+test("each edition remains available when the other archive lookup fails", async (t) => {
+  const { env, hit } = setup(t, () => assert.fail("Rendering should not contact Stripe"));
+  const { head } = env.RELEASES;
+  const warn = t.mock.method(console, "warn", () => {});
+  for (const missing of [premium, free]) {
+    env.RELEASES.head = async (key) => {
+      if (key === missing) throw new Error("Temporary archive lookup failure");
+      return head(key);
+    };
+    const response = await hit("/");
+    assert.equal(response.status, 200);
+    const page = await response.text();
+    assert.equal(page.includes('href="/download/free"'), missing !== free);
+    assert.equal(page.includes("Buy with Stripe"), missing !== premium);
+    assert.match(page, /temporarily unavailable/);
+    assert.deepEqual(warn.mock.calls.at(-1)?.arguments, [
+      { event: "archive_lookup_failed", edition: missing === free ? "free" : "premium" },
+    ]);
+    assert.match(page, /rel="canonical" href="https:\/\/netdnsmonitor\.com\/"/);
+  }
+});
+
+test("Premium only displays a configured price and keeps fractional dollars", async (t) => {
+  const { env, hit } = setup(t);
+  env.PREMIUM_CENTS = "";
+  const unavailable = await (await hit("/")).text();
+  assert.doesNotMatch(unavailable, /\$29|Buy with Stripe/);
+  assert.match(unavailable, /Price unavailable/);
+  env.PREMIUM_CENTS = "2950";
+  assert.match(await (await hit("/")).text(), /\$29\.50 <small>USD · one-time, plus applicable tax/);
+});
+
+test("App Store listings accept hyphenated names and stay hidden without an Apple URL", async (t) => {
+  const { env, hit } = setup(t);
+  const listing = "https://apps.apple.com/us/app/net-dns-monitor/id12345678";
+  env.APP_STORE_URL = listing;
+  assert.ok((await (await hit("/")).text()).includes('href="' + listing + '"'));
+  for (const url of ["", "https://example.org/app/net-dns-monitor/id12345678"]) {
+    env.APP_STORE_URL = url;
+    assert.doesNotMatch(await (await hit("/")).text(), /View on the Mac App Store/);
+  }
 });
 
 test("free delivery works and unavailable checkout is hidden", async (t) => {

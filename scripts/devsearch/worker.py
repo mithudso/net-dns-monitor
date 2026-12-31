@@ -38,10 +38,12 @@ class Worker:
         if self.pipe:
             self.pipe.close()
         if self.process:
-            self.process.join(0.1)
-            if self.process.is_alive():
-                self.process.kill()
-                self.process.join()
+            # A failed spawn leaves a Process object that cannot be joined.
+            if self.process.pid is not None:
+                self.process.join(0.1)
+                if self.process.is_alive():
+                    self.process.kill()
+                    self.process.join()
             self.process.close()
         self.process = self.pipe = None
 
@@ -53,11 +55,11 @@ class Worker:
                 self.close()
                 ctx = multiprocessing.get_context("spawn")
                 self.pipe, child = ctx.Pipe()
-                self.process = ctx.Process(
-                    target=_serve, args=(child, self.state / "model"), daemon=True
-                )
-                self.process.start()
-                child.close()
+                with child:
+                    self.process = ctx.Process(
+                        target=_serve, args=(child, self.state / "model"), daemon=True
+                    )
+                    self.process.start()
             self.pipe.send(texts)
             if not self.pipe.poll(20):
                 raise TimeoutError

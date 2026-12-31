@@ -28,8 +28,9 @@ Two roles, one codebase:
 3. Enroll each teammate's Mac (next section). The server picks up an enrollment or a
    revocation within a second; no restart.
 
-The server writes two files (paths are `fleet_server_log_path` and
-`fleet_server_state_path`):
+The server stores events and state separately from enrollment keys. The
+configuration sets their locations through `fleet_server_log_path`,
+`fleet_server_state_path` and `fleet_keys_path`.
 
 - `fleet/events.jsonl` — accepted events append as one JSON object per line.
   The active file rotates to `events.jsonl.1` above 10 MiB; a later rotation
@@ -70,19 +71,22 @@ it is signed with the key enrolled for the machine name it claims.
    restarts if it stops) and loads it. Install reports a running monitor only
    after launchd reports a PID. If launchd loaded the job but has not reported
    a process, check the log named in the output. Remove it with
-   `headless --uninstall`, which also works when the config cannot be read.
+   `python3 -m netdnsmonitor.cli headless --uninstall`, which also works when the config cannot be read.
 4. Check: the log is `~/Library/Logs/net-dns-monitor-headless.log`, and on the
    server `netdns fleet` should list the machine within one heartbeat
    (`fleet_heartbeat_seconds`, default 300).
 
-`netdns headless` with no flag runs in the foreground, which is how to try it first.
+`netdns headless` with no flag runs in the foreground. Use
+`python3 -m netdnsmonitor.cli headless --install --no-start` to write the
+agent without loading it. Combining install and
+uninstall or passing `--no-start` without `--install` exits with status 2.
 
 ## What is reported
 
 | Event | When | Contains |
 |---|---|---|
 | `hello` | every `fleet_heartbeat_seconds` | machine name, status (`healthy`, `flaky`, `incident`, `unknown`), version |
-| `incident` | the anti-flap gate declares an incident | classification, whether the network and DNS probes answered, **every ladder step with its outcome**, whether the recheck passed, whether Claude was consulted |
+| `incident` | the anti-flap gate declares an incident | classification, whether the network and DNS probes answered, **every ladder step with its outcome**, whether the recheck passed, whether Claude returned an analysis |
 | `resolved` | the gate clears the incident | how long it lasted, the steps that had run |
 
 The server adds `online` (first heard, or heard again after silence), `silent`
@@ -100,14 +104,16 @@ The server adds `online` (first heard, or heard again after silence), `silent`
 - A machine that goes quiet is `silent`, never `healthy`. A machine that went quiet
   during an incident shows as `incident (silent)`: it may be the one whose network is
   down, which is the only case where it cannot say so.
-- `unknown` means no probe has established a state at the flap gate. An
-  inconclusive first poll keeps that status and leaves an existing fleet
-  incident open.
+- A `healthy` heartbeat requires a fresh successful poll. A skipped or failed
+  poll that supplies no new reading reports `unknown` even after earlier
+  success. Existing `flaky` and `incident` warnings remain visible. An
+  `unknown` heartbeat leaves an open fleet incident unresolved.
 
-**Delivery.** Each incident and resolution waits in an in-memory outbox (100 events)
-and is re-sent, oldest first, until the server acknowledges it, so an incident
-declared while the network is down is delivered when it returns. The outbox is
-lost if the process restarts before then. Heartbeats are not queued.
+**Delivery.** The reporter holds up to 100 incidents and resolutions in
+memory and retries the oldest first. The worker waits at most 15 seconds
+between attempts while events are queued. A full outbox drops the oldest
+event when another arrives. Restarting the process discards unsent events.
+Heartbeats bypass the queue.
 
 An unrelated or invalid datagram does not consume the acknowledgement wait:
 the client continues within one shared exchange deadline until it receives an

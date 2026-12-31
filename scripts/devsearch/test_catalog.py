@@ -290,3 +290,50 @@ def test_python_sentinel_keeps_credential_screening(catalog: Catalog) -> None:
     _scan(catalog, 2)
     assert _count(catalog, "reset") == 0
     assert _count(catalog, "syntheticvalue") == 0
+
+
+def test_pending_batch_does_not_sort_backlog(catalog: Catalog) -> None:
+    db = catalog.db
+    db.executemany(
+        "INSERT INTO files(p,state,due,touched) VALUES(?,'pending',0,?)",
+        [(str(i), i) for i in reversed(range(5000))],
+    )
+    db.execute("INSERT INTO files(p,state,due,touched) VALUES('urgent','pending',-1,1)")
+    db.execute("INSERT INTO files(p,state,due,touched) VALUES('retry','failed',0,-1)")
+    db.execute("INSERT INTO files(p,state,due,touched) VALUES('future','failed',1e20,-2)")
+    # Bound SQLite work independently of wall time. A scan and sort of the
+    # backlog consumes tens of thousands of VM instructions for this fixture.
+    db.set_progress_handler(lambda: 1, 5000)
+    try:
+        assert [r["p"] for r in catalog.pending(4)] == ["urgent", "retry", "0", "1"]
+    finally:
+        db.set_progress_handler(None, 0)
+
+
+@pytest.mark.parametrize("oldest", [True, False])
+def test_vector_batch_respects_retries_and_avoids_sorting_queue(
+    catalog: Catalog, oldest: bool
+) -> None:
+    db = catalog.db
+    for i in range(6):
+        (catalog.root / "project" / f"{i}.md").write_text(f"phrase{i}")
+    _scan(catalog, 1)
+    for i in range(6):
+        db.execute(
+            """UPDATE vectors SET queued=?,priority=? WHERE key IN
+            (SELECT key FROM chunks JOIN files ON files.id=chunks.file WHERE p=?)""",
+            (i, int(i == 5), f"project/{i}.md"),
+        )
+    db.executemany(
+        "INSERT INTO vectors(key,queued,priority) VALUES(?,?,0)",
+        [(i.to_bytes(4), i) for i in range(10, 5010)],
+    )
+    db.set_progress_handler(lambda: 1, 5000)
+    try:
+        assert catalog.jobs(oldest)[1] == [
+            f"phrase{i}" for i in ([0, 1, 2, 3] if oldest else [5, 0, 1, 2])
+        ]
+    finally:
+        db.set_progress_handler(None, 0)
+    db.execute("UPDATE vectors SET due=1e20 WHERE queued IN (0,5)")
+    assert catalog.jobs(oldest)[1] == [f"phrase{i}" for i in (1, 2, 3, 4)]

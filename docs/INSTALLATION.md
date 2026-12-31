@@ -37,16 +37,30 @@ storage for delivery after checkout.
 
 ## Verify an install
 
-Check that the bundle is installed and the supervising agent is loaded.
-Don't run the bundle's executable directly: it starts the app.
+### Website download or standalone launch
+
+After `scripts/start.sh` reports that the app process is running, choose
+**Open dashboard** from the menu bar and check for fresh readings. The
+bundle runs from `dist/Net-DNS-Monitor.app` inside the extracted folder
+or checkout. Keep that folder to launch the app again. This setup does
+not install a supervising agent.
+
+### Supervised installation
+
+After `scripts/install.sh`, check the installed bundle and service status
+from the checkout. Look for **yes** beside **supervised**, **agent loaded**
+and **running**, plus a process ID.
 
 ```bash
-ls -d ~/Applications/Net-DNS-Monitor.app
-launchctl print "gui/$(id -u)/com.mitchhudson.net-dns-monitor" | head -5
+ls -d "$HOME/Applications/Net-DNS-Monitor.app"
+scripts/net-dns-monitor-service status
 ```
 
-From a source checkout, run a single status check. It exits 1 if the network
-is unhealthy.
+### One-time network check
+
+From a source checkout, the following command runs a separate network
+probe. Exit code 0 means healthy. Exit code 1 includes incomplete results,
+so check the classification and individual measurements.
 
 ```bash
 .venv/bin/python -m netdnsmonitor.cli status
@@ -64,15 +78,27 @@ With the supervised service installed, **Start at Login** reflects whether
 supervision is enabled. A stopped supervisor leaves the box unchecked. Use
 `net-dns-monitor-service start` to re-enable its startup job.
 
+### Update the supervised app
+
+After building the new bundle, run this command from the checkout root.
+
 ```bash
-NDM_SOURCE_BUNDLE=dist/Net-DNS-Monitor.app scripts/net-dns-monitor-service update
+NDM_SOURCE_BUNDLE="$PWD/dist/Net-DNS-Monitor.app" scripts/net-dns-monitor-service update
+```
+
+### Remove supervision
+
+To stop the supervised app and remove its LaunchAgent, run the following
+command from the checkout root.
+
+```bash
 scripts/net-dns-monitor-service uninstall
 ```
 
-Uninstalling leaves `~/.config/net-dns-monitor/` and
-`~/Library/Application Support/net-dns-monitor/`, so reports and settings
-survive. Delete them by hand if you want a clean removal. The Mac App Store
-build keeps everything in `~/Library/Containers/<bundle id>/`.
+The app bundle, settings and reports remain in `~/Applications/`,
+`~/.config/net-dns-monitor/` and `~/Library/Application Support/net-dns-monitor/`.
+The Mac App Store edition keeps its files in its own sandbox container.
+Saved credentials stay in Keychain until you remove them separately.
 
 ## Build and service reservations
 

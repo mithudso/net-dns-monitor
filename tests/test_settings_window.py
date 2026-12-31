@@ -639,6 +639,46 @@ def test_the_window_builds_a_field_per_option():
     assert set(window.fields) == {key for key, _l, _k in FIELDS}
 
 
+def test_settings_fields_expose_their_visible_labels_and_restart_requirements():
+    window = SettingsWindow(on_save=lambda values: "")
+    for key, label, _kind in FIELDS:
+        suffix = "  (restart)" if key in NEEDS_RESTART else ""
+        assert window.fields[key].accessibilityLabel() == label + suffix, key
+
+
+@pytest.mark.parametrize("with_options", [False, True])
+def test_resizing_keeps_settings_notice_and_actions_in_view(with_options):
+    import AppKit
+
+    from netdnsmonitor.distribution import detect
+    from netdnsmonitor.ui_catalog import app_options
+
+    options = app_options(detect({})) if with_options else []
+    settings = SettingsWindow(on_save=lambda values: "", app_options=options)
+    window = settings.window
+    minimum = window.contentMinSize()
+    assert minimum.width >= AppKit.NSMaxX(_button(settings, "save").frame())
+    scroll = settings.fields["ping_host"].enclosingScrollView()
+    for size in (minimum, (870, 900), (700, 510)):
+        window.setContentSize_(size)
+        bounds = window.contentView().bounds()
+        for view in (
+            settings.notice,
+            settings.status,
+            scroll,
+            _button(settings, "save"),
+            _button(settings, "reload"),
+        ):
+            assert AppKit.NSContainsRect(bounds, view.frame())
+        assert scroll.frame().size.height >= 100
+        assert AppKit.NSMaxY(scroll.frame()) <= AppKit.NSMinY(settings.notice.frame())
+        assert AppKit.NSMaxY(settings.status.frame()) <= AppKit.NSMinY(scroll.frame())
+        if with_options:
+            control = settings.app_controls["app_toggle_claude"]
+            assert AppKit.NSContainsRect(bounds, control.frame())
+            assert AppKit.NSMinY(control.frame()) >= AppKit.NSMaxY(settings.notice.frame())
+
+
 def test_the_window_is_not_released_when_closed():
     assert SettingsWindow(on_save=lambda values: "").window.isReleasedWhenClosed() is False
 
