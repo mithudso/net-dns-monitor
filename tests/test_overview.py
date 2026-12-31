@@ -241,5 +241,8 @@ def test_legacy_scrollbars_fit_wide_and_narrow_diagnostics(dashboard):
             scroll = pages.scrolls[key]
             assert scroll.documentView().bounds().size.width <= scroll.contentSize().width
         log = window.log_view.enclosingScrollView()
-        assert AppKit.NSMaxX(log.frame()) == pages.diagnostics.bounds().size.width
+        # Scaling the log frame can round its right edge by one floating-point step.
+        assert AppKit.NSMaxX(log.frame()) == pytest.approx(
+            pages.diagnostics.bounds().size.width, rel=0, abs=1e-12
+        )
         assert AppKit.NSMaxX(log.frame()) >= size[0] - 50

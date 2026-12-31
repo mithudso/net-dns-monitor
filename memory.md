@@ -745,7 +745,11 @@ images passed verification, mount, copy and import checks. The sandboxed
 ad hoc build with probe also passed. No live repairs, Keychain provisioning,
 model inference, paid delivery, service changes or production deployment.
 
-For delivery, verify this branch's pull request and its squash content
+PR 62 is https://github.com/mithudso/net-dns-monitor/pull/62
+The first CI run exposed AppKit subpixel rounding. The follow-up changes
+only the legacy-scrollbar test tolerance and this entry. The local builds
+and hidden AppKit acceptance use the same runtime sources.
+Verify the final checks for this pull request and its squash content
 on `github/master` before resuming. Production distribution still needs
 Developer ID signing, notarization, Gatekeeper and signed update acceptance.
 No usable Developer ID Application identity was present. Release work also
