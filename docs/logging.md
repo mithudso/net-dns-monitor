@@ -192,3 +192,11 @@ incident logs. Automated journal writers must hold `journal_lock` for their enti
 read/write cycle. Keep the persistent lock inode; external tools that ignore it
 can still race a replacement. No runtime logs or live semantic stores were rotated
 or rewritten by this maintenance.
+
+## Storefront offer lookup
+
+When the Worker cannot check an archive, it emits a warning with event
+`archive_lookup_failed` and the edition. It omits the exception, request,
+buyer and order details. The page can still show the other edition.
+`storefront/worker.test.mjs` checks the warning and the response. A missing
+package is a normal unavailable offer and does not itself imply a service error.

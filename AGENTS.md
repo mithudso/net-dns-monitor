@@ -30,5 +30,5 @@ None. The repository defines no `.claude/agents/` or other agent definitions.
 ```bash
 .venv/bin/python -m pytest -q                              # full offline suite
 .venv/bin/ruff check . && .venv/bin/ruff format --check .  # lint and format
-.venv/bin/python scripts/appstore/build_appstore.py adhoc --with-probe   # sandboxed build
+.venv-store/bin/python scripts/appstore/build_appstore.py adhoc --with-probe   # sandboxed build
 ```

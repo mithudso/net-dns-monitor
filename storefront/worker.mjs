@@ -67,9 +67,20 @@ async function artifact(env, edition) {
   return key && await env.RELEASES.head(key) ? key : null;
 }
 
+// Degrade each homepage offer separately. Checkout must still fail if
+// it cannot confirm the requested archive exists.
+async function availableOffer(env, edition) {
+  try {
+    return await artifact(env, edition);
+  } catch {
+    console.warn({ event: "archive_lookup_failed", edition });
+    return null;
+  }
+}
+
 async function home(request, env) {
   const [free, premium, asset] = await Promise.all([
-    artifact(env, "free"), artifact(env, "premium"),
+    availableOffer(env, "free"), availableOffer(env, "premium"),
     env.ASSETS.fetch(new Request(`${new URL(request.url).origin}/`)),
   ]);
   if (!asset.ok) return text("Storefront unavailable", 503);
@@ -83,14 +94,15 @@ async function home(request, env) {
     page = page.replace('data-free href="#editions">Download Free', 'data-free href="#editions">See Free');
   }
   if (cents) {
-    page = page.replace("$29 <small>", `$${Number(decimalPrice(cents))} <small>`);
-    page = page.replace("USD · one-time", "USD · one-time, plus applicable tax");
+    const price = decimalPrice(cents).replace(/\.00$/, "");
+    page = page.replace("<small>Price unavailable</small>",
+      `$${price} <small>USD · one-time, plus applicable tax</small>`);
   }
   if (premium && cents && stripeReady(env)) {
     page = page.replace('<span class="small">Checkout temporarily unavailable.</span>', purchaseForm);
   }
-  if (/^https:\/\/apps\.apple\.com\/[a-z/]+\/id\d+$/.test(env.APP_STORE_URL ?? "")) {
-    page = page.replace('<span class="small">Waiting for Apple review.</span>',
+  if (/^https:\/\/apps\.apple\.com\/[a-z0-9/-]+\/id\d+$/.test(env.APP_STORE_URL ?? "")) {
+    page = page.replace('<span class="small">App Store link unavailable.</span>',
       `<a class="button outline" href="${env.APP_STORE_URL}">View on the Mac App Store</a>`);
   }
   return html(request.method === "HEAD" ? null : page, 200, { "Content-Security-Policy": HOME_CSP });

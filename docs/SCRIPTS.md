@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3222 tests; the whole decision surface
+python3 -m pytest -q          # 3249 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3222 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3222 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3249 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -88,6 +88,9 @@ the repo root.
 | `console` | interactive |
 
 `--json` on `status`, `interfaces` and `bench` gives machine-readable output.
+In `status`, a missing external or DNS result reads `not probed` or
+`incomplete at the probe deadline`. Both leave classification unclassified.
+JSON retains the null result and the probe's `deadline_skipped` field when present.
 
 `ladder` exits 0 when every step it ran did its job, 1 when a step failed or was
 refused (`failed:`, `NEEDS_PRIVILEGE:`, `cannot renew:`), and 3 when nothing failed
@@ -875,23 +878,22 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3222 tests collected, with skips reported separately
+python3 -m pytest -q            # 3249 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
 
-`pytest.ini` sets `testpaths = tests`, so a bare `python3 -m pytest` from the root is
-the whole suite.
-
-The coordinator regenerates this per-file distribution and its total with the command
-in `docs/TESTING.md`. Do not edit the numbers by hand.
+The table covers the default application suite in `tests/`. CI runs DevSearch
+and storefront tests separately. See [Testing](TESTING.md) for those commands.
+Regenerate this table with `python3 scripts/check_docs.py --show-counts` and
+verify it with `python3 scripts/check_docs.py --collect-tests`.
 
 | Tests | File |
 |---|---|
 | 310 | `test_config.py` |
 | 136 | `test_failover.py` |
-| 117 | `test_fleet.py` |
-| 114 | `test_settings_window.py` |
+| 129 | `test_fleet.py` |
+| 117 | `test_settings_window.py` |
 | 103 | `test_privileges.py` |
 | 84 | `test_router.py` |
 | 73 | `test_appstore_build.py` |
@@ -899,87 +901,87 @@ in `docs/TESTING.md`. Do not edit the numbers by hand.
 | 64 | `test_status.py` |
 | 64 | `test_app_appstore_wiring.py` |
 | 63 | `test_console.py` |
-| 60 | `test_cli_console.py` |
 | 60 | `test_dashboard.py` |
+| 60 | `test_cli_console.py` |
 | 58 | `test_maintenance_tooling_regressions.py` |
 | 56 | `test_peer_net.py` |
 | 55 | `test_app_dashboard_wiring.py` |
 | 54 | `test_peers.py` |
-| 51 | `test_repair_executor.py` |
+| 54 | `test_cli.py` |
 | 51 | `test_system_log.py` |
+| 51 | `test_repair_executor.py` |
 | 50 | `test_maintenance_resume_core.py` |
-| 49 | `test_cli.py` |
 | 47 | `test_maintenance_core_regressions.py` |
 | 46 | `test_router_window.py` |
 | 45 | `test_throughput.py` |
 | 43 | `test_maintenance_resume_tooling.py` |
-| 41 | `test_app_failover_wiring.py` |
-| 41 | `test_domain_learner.py` |
 | 41 | `test_localize.py` |
+| 41 | `test_domain_learner.py` |
+| 41 | `test_app_failover_wiring.py` |
 | 36 | `test_dns_query.py` |
 | 35 | `test_app_log_wiring.py` |
-| 33 | `test_ping.py` |
-| 33 | `test_remediation_editor.py` |
 | 33 | `test_shell_scripts.py` |
-| 32 | `test_interface_probe.py` |
-| 32 | `test_maintenance_resume_shell.py` |
+| 33 | `test_remediation_editor.py` |
+| 33 | `test_ping.py` |
 | 32 | `test_service_order.py` |
+| 32 | `test_maintenance_resume_shell.py` |
+| 32 | `test_interface_probe.py` |
 | 31 | `test_forensic_log.py` |
-| 30 | `test_app_audit_fixes.py` |
 | 30 | `test_failover_policy.py` |
-| 29 | `test_app_ping_wiring.py` |
+| 30 | `test_app_audit_fixes.py` |
 | 29 | `test_notifications.py` |
+| 29 | `test_app_ping_wiring.py` |
 | 28 | `test_credentials.py` |
-| 27 | `test_app_router_wiring.py` |
 | 27 | `test_indexer_scripts.py` |
-| 26 | `test_graphs.py` |
+| 27 | `test_app_router_wiring.py` |
 | 26 | `test_net_stats.py` |
+| 26 | `test_graphs.py` |
 | 25 | `test_history.py` |
-| 24 | `test_ping_monitor.py` |
 | 24 | `test_prober.py` |
-| 23 | `test_alert.py` |
+| 24 | `test_ping_monitor.py` |
 | 23 | `test_state_machine.py` |
-| 22 | `test_anthropic_escalator.py` |
-| 22 | `test_appstore_screenshots.py` |
+| 23 | `test_alert.py` |
 | 22 | `test_user_notify.py` |
-| 21 | `test_app_privilege_wiring.py` |
-| 21 | `test_app_settings_wiring.py` |
+| 22 | `test_appstore_screenshots.py` |
+| 22 | `test_anthropic_escalator.py` |
 | 21 | `test_maintenance_resume_fleet.py` |
-| 19 | `test_app_peer_wiring.py` |
-| 19 | `test_console_window.py` |
+| 21 | `test_app_settings_wiring.py` |
+| 21 | `test_app_privilege_wiring.py` |
 | 19 | `test_router_scripts.py` |
-| 18 | `test_mini_window.py` |
+| 19 | `test_console_window.py` |
+| 19 | `test_check_docs.py` |
+| 19 | `test_app_peer_wiring.py` |
 | 18 | `test_resolution_prober.py` |
-| 17 | `test_dock_icon.py` |
-| 17 | `test_stall_log.py` |
+| 18 | `test_mini_window.py` |
 | 17 | `test_ui_catalog.py` |
+| 17 | `test_stall_log.py` |
+| 17 | `test_dock_icon.py` |
 | 15 | `test_escalation.py` |
-| 14 | `test_app_notification_wiring.py` |
-| 14 | `test_log_watcher.py` |
 | 14 | `test_ui_windows.py` |
+| 14 | `test_log_watcher.py` |
+| 14 | `test_app_notification_wiring.py` |
 | 13 | `test_app_console_wiring.py` |
-| 12 | `test_check_docs.py` |
-| 12 | `test_flap_gate.py` |
-| 12 | `test_maintenance_app_regressions.py` |
 | 12 | `test_query_log.py` |
-| 11 | `test_ai_consent.py` |
+| 12 | `test_maintenance_app_regressions.py` |
+| 12 | `test_flap_gate.py` |
 | 11 | `test_report.py` |
 | 11 | `test_distribution.py` |
+| 11 | `test_ai_consent.py` |
 | 10 | `test_ladder.py` |
-| 9 | `test_app_status_wiring.py` |
-| 9 | `test_report_storage.py` |
 | 9 | `test_resolution_log.py` |
+| 9 | `test_report_storage.py` |
+| 9 | `test_app_status_wiring.py` |
 | 8 | `test_router_configs.py` |
-| 7 | `test_maintenance_resume_journal.py` |
-| 7 | `test_rotate_workflow_logs.py` |
 | 7 | `test_sandbox_probe.py` |
+| 7 | `test_rotate_workflow_logs.py` |
+| 7 | `test_maintenance_resume_journal.py` |
 | 6 | `test_classifier.py` |
-| 3 | `test_app_resolution_wiring.py` |
 | 3 | `test_record_demo.py` |
-| 2 | `test_app_report_storage_wiring.py` |
+| 3 | `test_app_resolution_wiring.py` |
 | 2 | `test_maintenance_resume_safety.py` |
+| 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3222** | **total** |
+| **3249** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,

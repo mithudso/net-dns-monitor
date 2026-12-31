@@ -1,9 +1,8 @@
 # net-dns-monitor
 
 macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
-via an offline troubleshooting ladder, escalates to Claude when the ladder
-can't resolve it, and saves an IT-ready incident report -- no user action
-required to detect, diagnose, or report an issue.
+with an offline troubleshooting ladder and saves an incident report for IT.
+Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
 ## Honest scope
 
@@ -206,15 +205,18 @@ cp config.yaml ~/.config/net-dns-monitor/config.yaml
 # redact before LLM escalation
 ```
 
-To enable the Claude escalation step (used only when the offline ladder +
-repair attempt still leave an incident unresolved):
+Claude diagnosis is optional. If the offline ladder leaves an incident
+unresolved, the direct app and headless monitor can send
+[incident data](docs/PRIVACY_POLICY.md#claude-diagnosis) to
+Anthropic without another prompt. They check their own environment for
+`ANTHROPIC_API_KEY` first, then Keychain. Without a key, the local report
+records the skipped escalation. Only exact, case-sensitive matches in
+`sensitive_strings` are redacted. The default list is empty.
 
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-```
-
-Without that variable set, escalation is skipped and the report still gets
-written -- it just won't have an LLM analysis section.
+The bundled app launched by `scripts/start.sh` does not inherit your
+terminal's exports. To save a key in Keychain, choose **Credentials →
+Set Anthropic API key…** in the menu bar. The Mac App Store edition also
+requires **Allow Claude diagnosis…**.
 
 To enable notifications (both channels are optional and independent):
 
@@ -223,17 +225,17 @@ export SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...   # Slack
 export SMTP_PASSWORD=...                                        # email, if the relay authenticates
 ```
 
-Neither secret belongs in `config.yaml` -- for a Slack incoming webhook the
-URL *is* the credential, so it stays in the environment and is never echoed
-back in an error message. Email also needs `email_recipients` in
+Keep both secrets out of `config.yaml`. The app looks for them in the
+environment, then Keychain. Treat the entire Slack webhook URL as a secret. Email also needs `email_recipients` in
 `config.yaml`; with an empty recipient list that channel stays inactive.
 
 ## Notifications
 
-When an incident is declared and its report is written, a redacted one-block
-summary goes to every configured channel: classification, start time,
-duration, whether local repair resolved it, the repair outcome, the Claude
-analysis if there was one, and the path to the local report. Raw probe results
+When an incident begins, the monitor attempts to send a redacted summary
+to each configured channel. It includes the classification, start time,
+duration, recheck result, repair outcome, any Claude analysis and the local
+report path when available. A healthy recheck alone cannot establish what
+fixed the connection. Raw probe results
 and log excerpts are deliberately *not* sent -- those are unredacted by design
 because the report stays on the machine. Anything in `sensitive_strings` is
 stripped on the way out, the same rule that governs LLM escalation.
@@ -269,22 +271,17 @@ lines, 198 of them explicitly masked, 0 learnable domains. Unmasking
 not recommended lightly. Treat `domains` as the real probe list and this feature as
 opportunistic. `docs/SCRIPTS.md` shows how to check what your own log yields.
 
-Two guards keep this from making the monitor worse:
+### How the app chooses which names to check
 
-- `dns_ok` is an all()-across-domains signal, so one dead name scraped out of a
-  log line would otherwise pin the app in a permanent false incident. A learned
-  domain that fails *while the control domain still resolves* is a dead name
-  rather than a broken resolver, and is evicted. With the control domain also
-  failing, nothing is pruned -- that is the real outage this app exists to
-  report. Hand-configured domains and the control domain are never evicted.
-
-  The control domain (`control_domain`, default `api.anthropic.com` -- the host
-  LLM escalation already depends on, so a failing control means escalation was
-  going to fail too) is what makes that test possible. Learned names are by definition names that *failed*, so
-  on the default `domains: []` every probed name is a learned failure and
-  "something else resolved" is false by construction; a name known to resolve
-  is the anchor that breaks the tie. Setting `control_domain: null` with no
-  configured domains disables pruning's anchor.
+- The default `domains: []` still checks `control_domain` (`api.anthropic.com`)
+  every poll, even with Claude diagnosis disabled. You can replace the
+  control domain with a name your network reliably resolves. To set
+  `control_domain: null`, first add at least one name to `domains`. The
+  app rejects configurations that leave both empty.
+- A failed lookup can make `dns_ok` false. The app removes a failed learned
+  name when the control domain or any configured domain resolves in the
+  same poll. If none resolves, it keeps the learned names for the next
+  poll. It always keeps your configured domains and the control domain.
 - Scraped hostnames are validated before use (no IP literals, no
   `in-addr.arpa`/`ip6.arpa` reverse zones, no bare labels, length-capped), and
   the store is capped at `max_learned_domains` so a log flood cannot grow the
@@ -299,12 +296,9 @@ Two guards keep this from making the monitor worse:
   pruning drops it, so the flap gate's success counter never resets and one
   dead name latches a permanent incident.
 
-Learned domains live in `learned_domains_path` and stay local; only the
-redacted summary described above ever leaves the machine. Set
-`learn_domains_from_logs: false` to probe exactly the configured list. Setting
-`control_domain: null` *and* leaving `domains` empty removes the anchor: with
-nothing known-good to compare against, a dead learned name can no longer be
-identified as dead and will hold the app in an incident.
+The app stores learned names in `learned_domains_path`. Set
+`learn_domains_from_logs: false` to limit DNS checks to `domains` and the
+control domain, if enabled.
 
 ## Run
 
@@ -834,3 +828,8 @@ describes the boundaries. Maintenance checks do not install or start them.
 The dated [bootstrap audit](docs/repo-bootstrap-audit-2026-11-12.md) and
 [source optimization report](docs/code-deep-optimizer-2026-11-12.md) distinguish
 verified maintenance checks, shallow retrieval coverage and unresolved limits.
+
+The [December optimization and bootstrap audit](docs/repo-bootstrap-audit-2026-12-30.md)
+covers current fixes and remaining checks. See [developer search](docs/MCP.md)
+for the two search services and the [storefront guide](storefront/README.md)
+for the website packages.

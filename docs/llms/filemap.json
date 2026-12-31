@@ -266,7 +266,7 @@
   {
     "path": "docs/FLEET.md",
     "role": "docs",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based docs retrieval entry. [asserted]",
     "provenance": "[src: \"docs/FLEET.md\"#L1]"
@@ -290,7 +290,7 @@
   {
     "path": "docs/PRIVACY_POLICY.md",
     "role": "docs",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based docs retrieval entry. [asserted]",
     "provenance": "[src: \"docs/PRIVACY_POLICY.md\"#L1]"
@@ -464,6 +464,14 @@
     "provenance": "[src: \"docs/repo-bootstrap-audit-2026-11-12.md\"#L1]"
   },
   {
+    "path": "docs/repo-bootstrap-audit-2026-12-30.md",
+    "role": "docs",
+    "importance": "high",
+    "read_depth": "shallow",
+    "purpose": "Filename-based docs retrieval entry. [asserted]",
+    "provenance": "[src: \"docs/repo-bootstrap-audit-2026-12-30.md\"#L1]"
+  },
+  {
     "path": "docs/requirements.md",
     "role": "docs",
     "importance": "ordinary",
@@ -610,7 +618,7 @@
   {
     "path": "netdnsmonitor/_direct_edition.py",
     "role": "source",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/_direct_edition.py\"#L1]"
@@ -1378,7 +1386,7 @@
   {
     "path": "scripts/build_direct_release.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/build_direct_release.py\"#L1]"
@@ -1410,7 +1418,7 @@
   {
     "path": "scripts/devsearch/__main__.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/__main__.py\"#L1]"
@@ -1418,7 +1426,7 @@
   {
     "path": "scripts/devsearch/catalog.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/catalog.py\"#L1]"
@@ -1482,7 +1490,7 @@
   {
     "path": "scripts/devsearch/search.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/search.py\"#L1]"
@@ -1490,41 +1498,41 @@
   {
     "path": "scripts/devsearch/service.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/service.py\"#L1]"
   },
   {
     "path": "scripts/devsearch/test_catalog.py",
-    "role": "tooling",
+    "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
-    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/test_catalog.py\"#L1]"
   },
   {
     "path": "scripts/devsearch/test_governor.py",
-    "role": "tooling",
+    "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
-    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/test_governor.py\"#L1]"
   },
   {
     "path": "scripts/devsearch/test_service.py",
-    "role": "tooling",
+    "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
-    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/test_service.py\"#L1]"
   },
   {
     "path": "scripts/devsearch/test_ui.py",
-    "role": "tooling",
+    "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
-    "purpose": "Filename-based tooling retrieval entry. [asserted]",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/test_ui.py\"#L1]"
   },
   {
@@ -1538,7 +1546,7 @@
   {
     "path": "scripts/devsearch/worker.py",
     "role": "tooling",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based tooling retrieval entry. [asserted]",
     "provenance": "[src: \"scripts/devsearch/worker.py\"#L1]"
@@ -1634,7 +1642,7 @@
   {
     "path": "storefront/README.md",
     "role": "docs",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based docs retrieval entry. [asserted]",
     "provenance": "[src: \"storefront/README.md\"#L1]"
@@ -1666,7 +1674,7 @@
   {
     "path": "storefront/payments.mjs",
     "role": "source",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"storefront/payments.mjs\"#L1]"
@@ -1746,17 +1754,17 @@
   {
     "path": "storefront/worker.mjs",
     "role": "source",
-    "importance": "ordinary",
+    "importance": "high",
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"storefront/worker.mjs\"#L1]"
   },
   {
     "path": "storefront/worker.test.mjs",
-    "role": "source",
-    "importance": "ordinary",
+    "role": "test",
+    "importance": "high",
     "read_depth": "shallow",
-    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"storefront/worker.test.mjs\"#L1]"
   },
   {

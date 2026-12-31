@@ -702,3 +702,24 @@ held-out retrieval check support a bounded semantic pilot only.
 The workspace inventory is ongoing. Review coverage, storage, latency and
 recovery after a week before broadening semantic scope. Large files over
 1 MiB are metadata-only. No VoiceOver session or sustained load certification.
+
+## v40 - 2026-12-30 - Repository optimization and bootstrap
+
+Delta: 1
+
+Reviewed the application, CLI, fleet, workspace search, storefront, tooling
+and guides from ef4f077, then ran repo-bootstrapper. Fixed stale health and
+escalation reporting, diagnostic text, Settings layout and field labels,
+queue selection, worker cleanup, offer availability and documentation checks.
+Updated startup guidance, the CI and module maps and the static dossier.
+
+See [the audit](docs/repo-bootstrap-audit-2026-12-30.md) for the verification
+matrix and partial coverage. The app suite passed 3,248 cases with one
+optional skip. DevSearch passed 70 and the storefront passed eight.
+Standalone 3.14.7 built the ad-hoc app and probe. No release, network repair,
+model run, indexing or service change. Local editor state remains private.
+
+Delivery uses the maintenance/optimizer-bootstrap-20261230 branch and the
+GitHub pull request for that branch. Check the merged revision before
+resuming. Remaining follow-up includes the synchronous GUI incident path,
+dashboard resizing, VoiceOver, live acceptance and published privacy wording.

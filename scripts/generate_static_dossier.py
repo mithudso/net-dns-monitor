@@ -50,13 +50,7 @@ REVIEWED = [
     "status",
     "system_log",
 ]
-ADDITIONS = (
-    "scripts/check_docs.py",
-    "scripts/generate_static_dossier.py",
-    "tests/test_check_docs.py",
-    "docs/repo-bootstrap-audit-2026-10-04.md",
-    "docs/macos-networking-audit.md",
-)
+MIRRORS = ("llms.txt", "llms-small.txt", "llms-facts.txt", "llms-full.txt")
 
 
 def git(*args: str) -> str:
@@ -128,7 +122,11 @@ def provenance(path: str) -> str:
 
 
 def role(path: str) -> str:
-    if path.startswith("tests/"):
+    if (
+        path.startswith("tests/")
+        or (path.startswith("scripts/devsearch/test_") and path.endswith(".py"))
+        or path.endswith(".test.mjs")
+    ):
         return "test"
     if path.startswith(".github/"):
         return "infra"
@@ -173,7 +171,7 @@ def main() -> None:
         return (
             f"# net-dns-monitor — {purpose}\n"
             f"> Source: repository worktree · {remote} @ {commit}{dirty}\n"
-            f"> Generated: {generated} by crawl-repo-to-llms v1.2.0 (partial static adapter)\n"
+            f"<!-- Generated {generated} by scripts/generate_static_dossier.py. Paths from repo root. -->\n"
             f"> Census: {len(paths)} enumerated / 0 deep-read / {len(paths)} shallow"
             " · partial: census only; no deep cards or executable inventory\n\n"
         )
@@ -185,7 +183,9 @@ def main() -> None:
         "- Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]\n"
         "- External effects: docs/external-calls.md; its numeric anchors are dated. "
         "[src: docs/external-calls.md#L1]\n"
-        "- Development-only semantic tools: docs/MCP.md. [src: docs/MCP.md#L1]\n"
+        "- Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]\n"
+        "- DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]\n"
+        "- Storefront checkout and downloads. [src: storefront/README.md#L1]\n"
         "- Test strategy: docs/TESTING.md. [src: docs/TESTING.md#L1]\n"
         "- Known limitations: docs/known-issues.md. [src: docs/known-issues.md#L1]\n"
         "- Release evidence: docs/APP_STORE_CHECKLIST.md and docs/APP_STORE_REVIEW_RESPONSE.md. "
@@ -194,20 +194,18 @@ def main() -> None:
     texts = {
         "llms.txt": header("retrieval entrypoint")
         + routes
-        + "\nUse llms-filemap.txt for every census path. [asserted]\n",
+        + "\nFind every census path in docs/llms/llms-filemap.txt. [src: docs/llms/manifest.json]\n",
         "llms-small.txt": header("small retrieval guide")
         + routes
-        + "\nEvery filemap card is shallow. Deep review coverage is recorded separately "
-        "in manifest.json; it does not imply full deep cards. [asserted]\n",
+        + "\nEvery filemap card is shallow. The separate review scope appears "
+        "in docs/llms/manifest.json. [src: docs/llms/manifest.json]\n",
         "llms-facts.txt": header("bounded static facts")
-        + "CI runs Ruff and the offline pytest suite, then the static documentation check. "
-        "[src: .github/workflows/ci.yml#jobs]\n"
-        + "The shipped defaults are checked against DEFAULT_CONFIG. "
-        "[src: tests/test_config.py, asserted-by-test]\n"
-        + "App Store release history is dated evidence, not current approval or certificate state. "
-        "[src: docs/APP_STORE_CHECKLIST.md#L1]\n"
-        + "The optional semantic index uses local Chroma and an Ollama embedding endpoint. "
-        "[src: scripts/semantic_indexer.py#L1]\n",
+        + "- CI checks the app, DevSearch and storefront separately. [src: .github/workflows/ci.yml]\n"
+        + "- The shipped defaults must match DEFAULT_CONFIG. [src: tests/test_config.py]\n"
+        + "- Either missing probe result means unclassified. [src: netdnsmonitor/classifier.py]\n"
+        + "- Store builds disable peer discovery by default. [src: netdnsmonitor/distribution.py]\n"
+        + "- Release history records dated evidence of submission. [src: docs/APP_STORE_CHECKLIST.md]\n"
+        + "- The checkout index and DevSearch use separate storage. [src: docs/MCP.md]\n",
         "llms-filemap.txt": header("complete source census with shallow cards")
         + "\n".join(
             f"- {text_path(card['path'])} | {card['role']} | {card['importance']} | shallow. "
@@ -233,7 +231,23 @@ def main() -> None:
         + "Semantic tooling is developer-only and invokes an embedding service. "
         "[src: docs/MCP.md#L1]\n",
     }
-    texts["llms-full.txt"] = header("bounded guide, not concatenated source") + routes
+    # Keep the entrypoint small. The longer guide can point directly to
+    # implementation and tests without duplicating the hand-maintained map.
+    texts["llms-full.txt"] = (
+        header("bounded guide to the source tree")
+        + routes
+        + "\n**Critical paths**\n\n"
+        + "".join(
+            f"- {entry['purpose']} [src: {entry['path']}]\n"
+            for entry in index["files"]
+            if entry["importance"] == "critical" and entry.get("purpose")
+        )
+        + "\n**Further reading**\n\n"
+        + "- Inspect the remaining component descriptions and entry symbols. "
+        "[src: docs/high_signal_file_index.json]\n"
+        + "- Check shallow paths against the complete static file list. "
+        "[src: docs/llms/llms-filemap.txt]\n"
+    )
     assert len(texts["llms.txt"].encode()) <= 2000
     assert len(texts["llms-small.txt"].encode()) <= 8000
     emitted = sorted([*texts, "filemap.json", "manifest.json"])
@@ -262,9 +276,7 @@ def main() -> None:
         "budget_used": "Static local census; no semantic service or source execution.",
     }
     destinations = [OUT / name for name in emitted]
-    destinations += [
-        ROOT / name for name in ("llms.txt", "llms-small.txt", "llms-facts.txt", "llms-full.txt")
-    ]
+    destinations += [ROOT / name for name in MIRRORS]
     for destination in destinations:
         safe_output(destination)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -272,7 +284,7 @@ def main() -> None:
         (OUT / name).write_text(content, encoding="utf-8")
     (OUT / "filemap.json").write_text(json.dumps(cards, indent=2) + "\n")
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    for name in ("llms.txt", "llms-small.txt", "llms-facts.txt", "llms-full.txt"):
+    for name in MIRRORS:
         (ROOT / name).write_text(texts[name], encoding="utf-8")
     print(f"Generated {len(paths)} shallow source cards and {len(emitted)} dossier files.")
 

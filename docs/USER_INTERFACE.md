@@ -50,6 +50,11 @@ control without one. The text lives in `netdnsmonitor/ui_catalog.py`:
 
 ## Settings
 
+The Settings window has a minimum width of 700 points. Resizing adjusts the
+scroll area while keeping the notice and bottom controls visible. Each field
+has an accessibility label. `tests/test_settings_window.py` checks the layout
+and labels on hidden windows. A VoiceOver walkthrough is still a manual check.
+
 Every key in `config.DEFAULT_CONFIG` has a field (`tests/test_ui_catalog.py` checks this).
 The options that are not config keys sit in a row at the top of the window: **Start at
 login**, **Allow Claude diagnosis**, **Credentials ▾** (API key, Slack webhook, SMTP

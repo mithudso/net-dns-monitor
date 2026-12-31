@@ -190,6 +190,11 @@ vtool -show-build .venv-store/bin/python3 | grep minos    # expect: minos 11.0
 ```
 
 Use `.venv-store/bin/python` wherever the commands below say `.venv/bin/python`.
+On 2026-12-30 the ad-hoc build with the probe passed with standalone
+3.14.7. A standalone 3.13.12 build failed with
+`Library not loaded: @rpath/libpython3.13.dylib`. The loader searched the
+bundle's `Contents/lib` while the library was in `Contents/Frameworks`.
+Use the tested 3.14.7 environment for packaging. Keep 3.13 for the app tests.
 `setup.py` carries a shim for one py2app 0.28.10 bug on this kind of Python (zlib
 is built in, so `zlib.__file__` does not exist).
 

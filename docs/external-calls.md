@@ -40,7 +40,7 @@ starts `UNAVAILABLE_IN_APP_STORE_BUILD` and never reads as `ok`.
 | `launch_agent_login_item` | `_menu_layout` omits "Start at Login". `toggle_login` shows the unavailable text. |
 | `requires_ai_consent` (`True` only in the store build) | `build_escalator` wraps the escalator in `ai_consent.gate_escalator`, which sends nothing without a current grant. |
 
-The CLI (`python3 -m netdnsmonitor.cli`) does not read `distribution.py`. The
+The CLI checks edition capabilities with `distribution.detect()`. The
 store bundle has no CLI entry point, so the CLI rows apply to the direct build
 and to source runs only.
 
@@ -52,7 +52,7 @@ and to source runs only.
 | `netdnsmonitor/app.py:678` | `/usr/bin/sudo -n /sbin/pfctl -a com.apple/netdnsmonitor_nat -s nat` (`router_nat_text`, Router > Troubleshoot). | 5 s (`ROUTER_COMMAND_TIMEOUT_SECONDS`) | Data: `not checked (<Class>)` or `not checked (sudo -n exit N; needs root)`. | Gated: `router`. The handler returns before any subprocess. | `tests/test_app_router_wiring.py` (`router_run_fn`) |
 | `netdnsmonitor/app.py:2404` | `/usr/bin/open <forensic_episodes_dir>` (`_open_path`, dashboard action `open_forensic_dir`). | 10 s | Exception: traceback to stderr. The exit code is not read. | not gated. UNVERIFIED inside the sandbox. | None. `tests/test_app_dashboard_wiring.py` replaces `_open_path` whole. |
 | `netdnsmonitor/app.py:2923` | `/usr/bin/open -t <config path>` (Router > Configure...). | 10 s | Data: notification `Could not open <path> (<Class>)` or `(open exited N)`. | Gated: `router`. | `tests/test_app_router_wiring.py` (`router_run_fn`) |
-| `netdnsmonitor/cli.py:188` | `networksetup -listnetworkserviceorder` (`list_services`), through `failover.default_run`. | 5 s | Data: `[]`, printed as `failed: could not read the network service order`. | CLI only. The store bundle has no CLI entry point, and `cli.py` does not read `distribution.py`. | `tests/test_cli.py` |
+| `netdnsmonitor/cli.py:188` | `networksetup -listnetworkserviceorder` (`list_services`), through `failover.default_run`. | 5 s | Data: `[]`, printed as `failed: could not read the network service order`. | CLI only. The store bundle has no CLI entry point. | `tests/test_cli.py` |
 | `netdnsmonitor/cli.py:215` | Catalogue argv from `commands.CATALOG` (`run_catalog_command`, `netdns run`). | Per command (`DiagnosticCommand.timeout`, default 5 s) | Data: last line `failed: timed out`, `failed: <Class>: <message>` or `failed: exit N`. | CLI only. | `tests/test_cli.py` (`run_fn`) |
 | `netdnsmonitor/cli_console.py:62` | Catalogue argv from the `netdns console` REPL, through `failover.default_run`. | Per command | Data: `failed: <Class>: <message>`. | CLI only. | `tests/test_cli_console.py` (`runner`) |
 | `netdnsmonitor/console.py:202` | `/bin/sh -c <typed line>` in a new session, stdin `/dev/null` (`run_command`, GUI console). | 20 s (`DEFAULT_TIMEOUT_SECONDS`), then SIGKILL to the process group | Data: `CommandResult`. A process that cannot start gives return code 127 and `<Class>: <message>`. | Gated: `shell_console`. The menu item is absent and the dashboard button prints the unavailable text. | `tests/test_console.py` (starts real `/bin/sh` children); `tests/test_console_window.py` (`runner`) |
@@ -166,7 +166,7 @@ and to source runs only.
 
 | Boundary | Timeout and retry | Idempotency / failure / observation | Coverage |
 |---|---|---|---|
-| `fleet_client.default_transport`, `FleetReporter._deliver` | Bounded acknowledgement wait; two send attempts per delivery, then queued heartbeat retries | Event IDs preserve acknowledgement identity. Bounded outbox can drop oldest entries; counters and `last_error` expose failures. Sending does not prove persistence. | `tests/test_fleet.py`, loopback integration on fresh CI |
+| `fleet_client.default_transport`, `FleetReporter._deliver` | Bounded acknowledgement wait; two send attempts per delivery, the worker retries queued incidents and resolutions on wake. It waits at most 15 s between attempts while the outbox has work. Heartbeats bypass the queue | Event IDs preserve acknowledgement identity. Bounded outbox can drop oldest entries; counters and `last_error` expose failures. Sending does not prove persistence. | `tests/test_fleet.py`, loopback integration on fresh CI |
 | `FleetServer.start`, `_read_loop`, `_ack` | Socket receive timeout permits shutdown; no promise of delivery for an individual UDP acknowledgement | Authentication precedes acceptance. Duplicate IDs can be acknowledged without replaying accepted state. Refused malformed packets are data. Storage failures are recorded; no crash-atomic exactly-once claim. | `tests/test_fleet.py` |
 | `FleetStore._append` | Local filesystem; no network retry | Rotates at the configured implementation bound. Recovery inference is labeled. Disk errors do not establish a saved event. | `tests/test_fleet.py` with scratch stores |
 | `headless.install_agent`, `uninstall_agent` | Bounded injected launchctl runner | Writes/removes only the requested user LaunchAgent. Returns explicit status; CLI returns failure for failed status. No automatic maintenance activation. | `tests/test_fleet.py`, core regressions with fake runners |
@@ -180,3 +180,16 @@ and these inventories document operations; no Node operations registry, new
 datastore or server dashboard is introduced. Requests that need a live host,
 privilege prompt, Keychain, signing identity or actual delivery remain manual
 operating procedures and are outside automated maintenance validation.
+
+## Developer and storefront operations reviewed 2026-12-30
+
+These calls are separate from the menu bar app. The table records source
+contracts and offline tests. No installer, encoder or live checkout ran.
+
+| Boundary | Limit and retry | Failure signal and checks |
+|---|---|---|
+| `scripts/devsearch/worker.py` local socket and child pipe | Client socket timeout 1.5 s. Wait 20 s for a child response, back off 30 s after failure. The idle child exits after 90 s. | The worker closes failed resources and records the exception class. Hybrid search labels a lexical fallback. See `test_service.py` and `test_catalog.py` in the same package. |
+| `scripts/devsearch/encoder.py` model assets | Explicit setup uses a 60 s URL timeout and verifies each size and digest before use. | An invalid asset fails verification. No live download check. |
+| `scripts/devsearch/install.py` dependency setup and LaunchAgent | Explicit install only. The launchctl status check has a 10 s timeout. | Installation and live daemon health need a separate check. |
+| `storefront/worker.mjs` ASSETS, R2 and D1 | Worker binding calls have no application-level retry loop. | A failed archive lookup removes that offer and logs the edition. Order and download errors use the request error path. See `storefront/worker.test.mjs`. |
+| `storefront/payments.mjs` Stripe | A 10 s abort signal bounds each fetch. No automatic fetch retry. | Checkout and fulfillment tests use injected responses. Live billing and webhook delivery remain unverified. |

@@ -1,8 +1,7 @@
 # Testing
 
-3222 tests, offline, in tens of seconds. `pytest.ini` sets
-`testpaths = tests`, so a bare `python3 -m pytest` from the repo root is the whole
-suite.
+The application suite collects 3249 tests offline. The default pytest run
+covers `tests/`. DevSearch and the storefront have separate CI checks.
 
 ```bash
 python3 -m pytest -q                        # the gate
@@ -32,7 +31,8 @@ from a reviewed local checkout into the test environment to run the comparison.
 | `lint` | `ubuntu-latest` | `ruff format --check .` |
 | `test` | `macos-latest` | `python -m pytest -q`, after `pip install -r requirements-dev.txt -c constraints.txt` |
 | `test` | `macos-latest` | `python scripts/check_docs.py --collect-tests`: retrieval paths, dossier parity, and published test counts |
-| `storefront` | `ubuntu-latest` | Node.js tests for checkout, downloads and public pages |
+| `test` | `macos-latest` | `python -m pytest -q -ra scripts/devsearch` with the pinned pathspec dependency |
+| `storefront` | `ubuntu-latest` | `node --test storefront/worker.test.mjs` for checkout, downloads and public pages |
 
 The test job needs macOS because the suite imports AppKit and builds real
 windows and images. The lint job installs only the `ruff` version pinned in
@@ -44,6 +44,16 @@ The local verify loop includes the static documentation check:
 ```bash
 ruff check . && ruff format --check . && python -m pytest -q
 python scripts/check_docs.py --collect-tests
+```
+
+To match the other CI checks, use Node.js 24 and install only the extra
+Python package needed for the offline DevSearch suite. These checks use
+fixtures and require neither a model download nor a running search daemon.
+
+```bash
+python -m pip install -c constraints.txt "$(grep '^pathspec==' scripts/devsearch/requirements.txt)"
+python -m pytest -q -ra scripts/devsearch
+node --test storefront/worker.test.mjs
 ```
 
 ## The rule the suite is built on
@@ -145,7 +155,7 @@ by path and tests only its pure helpers; it runs no py2app, `codesign` or
 To regenerate the per-file distribution in `docs/SCRIPTS.md`:
 
 ```bash
-python3 -m pytest -q --collect-only | grep '::' | sed 's/::.*//' | sort | uniq -c | sort -rn
+python3 scripts/check_docs.py --show-counts
 ```
 
 ## Guarded maintenance verification

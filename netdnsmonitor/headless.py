@@ -80,15 +80,15 @@ class HeadlessMonitor:
         self.polls = 0
         self._open: Optional[dict] = None
         self._last_state = "healthy"
+        self._fresh_success = False
 
     def status(self) -> str:
-        """Keep the initial heartbeat unknown until a probe scores at the gate."""
+        """Preserve warnings, but only report health after a successful poll."""
         gate = self.state_machine.flap_gate
-        # An inconclusive probe can leave the gate in its initial healthy state.
-        # Reporting it as healthy could close a pre-restart fleet incident.
-        if not (gate.consecutive_successes or gate.consecutive_failures):
+        state = status_state(gate.state, gate.consecutive_failures)
+        if state == proto.STATUS_HEALTHY and not self._fresh_success:
             return proto.STATUS_UNKNOWN
-        return status_state(gate.state, gate.consecutive_failures)
+        return state
 
     def step(self) -> None:
         """One poll. Never raises."""
@@ -109,7 +109,15 @@ class HeadlessMonitor:
             self.log(f"[{phase}] failed: {self.last_error}")
 
     def _poll(self) -> None:
-        report = self.state_machine.tick()
+        # A skipped or raising probe leaves the last success count intact.
+        # Reusing it could close a fleet incident on stale evidence. Check
+        # before reporting or failback, which can fail independently.
+        gate = self.state_machine.flap_gate
+        before = gate.consecutive_successes
+        try:
+            report = self.state_machine.tick()
+        finally:
+            self._fresh_success = gate.consecutive_successes > before
         if report is not None:
             self._on_incident(report)
         elif self.failover is not None and self.failback_enabled:

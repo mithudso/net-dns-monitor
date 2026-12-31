@@ -200,8 +200,17 @@ def test_keyboard_window_and_preview(tmp_path, metadata):
     assert controller.source.selectedRange().location == 6
     assert controller.source.string() == "first\nanswer"
     controller.cancelOperation_(None)
+    assert controller.status.toolTip() == controller.status.stringValue()
     assert controller.table.numberOfRows() == 0
     assert not controller.open.isEnabled()
+
+    controller.showResults_({"hits": [_hit(path)], "status": "Current"})
+    controller.controlTextDidChange_(None)
+    assert controller.status.toolTip() == "Press Return to search."
+    controller.field.setStringValue_("new query")
+    controller.requests.submit = lambda work: None
+    controller.submit_(None)
+    assert controller.status.toolTip() == "Searching…"
 
 
 def test_only_latest_completion_renders():

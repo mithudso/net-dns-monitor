@@ -182,13 +182,23 @@ class FleetReporter:
             self.dropped += 1
 
     def _incident(self, report: dict, escalated: Optional[bool]) -> None:
+        if escalated is None:
+            # A missing key, a refusal and a failed request also produce
+            # nonempty dictionaries. Only count a returned analysis.
+            result = report.get("escalation")
+            analysis = (
+                result.get("analysis")
+                if isinstance(result, dict) and not result.get("error")
+                else None
+            )
+            escalated = isinstance(analysis, str) and bool(analysis.strip())
         data = {
             "status": proto.STATUS_INCIDENT,
             "classification": self._safe(report.get("classification", "unknown")),
             "occurred_at": self._safe(report.get("started_at") or ""),
             "recheck_ok": _tristate(report.get("recheck_ok")),
             "steps": proto.step_summaries(report.get("ladder_results"), self.redact_fn),
-            "escalated": bool(report.get("escalation")) if escalated is None else escalated,
+            "escalated": escalated,
         }
         probe = report.get("probe_results") or {}
         data["external_reachable"] = _tristate(probe.get("external_reachable"))

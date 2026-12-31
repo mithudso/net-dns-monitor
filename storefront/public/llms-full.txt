@@ -1,10 +1,11 @@
 # Net DNS Monitor
+Source: https://netdnsmonitor.com/
+
+<!-- llms-full grammar: mintlify. Verified-as-of: 2026-12-30 against storefront source. -->
 
 > Net DNS Monitor watches connectivity and DNS from the macOS menu bar and records local incident reports when a connection fails.
 
 ## Product overview
-
-Source: https://netdnsmonitor.com/
 
 The monitor checks DNS and network connectivity separately to help explain what failed. When a connection drops, it captures available probe results and log evidence in a local incident report. You can share the report with your IT team.
 
@@ -12,14 +13,11 @@ Free includes DNS and connection monitoring, automatic logging and local inciden
 
 ## Installation and support
 
-Source: https://netdnsmonitor.com/#faq
-
-Direct downloads require an Apple silicon Mac and Python 3.13. Unpack the source archive and follow the installation guide it includes. The sandboxed Mac App Store edition uses Apple's installer when available and provides menu-bar checks and local incident reports. The home page shows current edition availability and pricing.
+Direct downloads require an Apple silicon Mac with Python 3.13 and internet access for the first setup. Unpack the source archive and follow the included installation guide to build and launch the app. The sandboxed Mac App Store edition uses Apple's installer when available and provides menu-bar checks and local incident reports. The home page shows current edition availability and pricing.
 
 Keep your private order link after completing a Premium purchase. It provides access to the archive. Use the storefront's Support link if you need help.
 
-## Privacy
-
+# Privacy — Net DNS Monitor
 Source: https://netdnsmonitor.com/privacy/
 
 Cloudflare serves the website and processes connection information such as IP addresses. Stripe Managed Payments processes Premium payments and billing addresses under Stripe's privacy policy. Net DNS Monitor does not receive the full card number or billing address. The store retains transaction references, selected use, order amount and status, and a hash of the private key used for the order link.

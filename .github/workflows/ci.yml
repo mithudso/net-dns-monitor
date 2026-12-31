@@ -2,8 +2,7 @@
 #
 #   ruff check . && ruff format --check . && python -m pytest -q
 #
-# Split across two jobs because they have different platform requirements, and
-# only one of them actually needs a Mac:
+# Three jobs cover the application, developer tools and storefront.
 #
 #   lint  ubuntu -- ruff is a self-contained binary and needs none of the app's
 #                   dependencies, so this runs on the cheapest runner and gives
@@ -17,7 +16,10 @@
 #                   in a frozen bundle. pyobjc-framework-Cocoa does not install
 #                   on Linux.
 #
-# Both jobs pin the same ruff and pytest versions the repo pins, via
+#   The macOS job also verifies the static guides and offline DevSearch suite.
+#   storefront  Ubuntu -- Node 24 tests with local checkout and download fakes.
+#
+# The lint and test jobs take their Ruff and pytest versions from
 # requirements-dev.txt, so a green local run and a green CI run mean the same
 # thing. A floating `pip install ruff` would drift and start failing this gate on
 # rules nobody chose to adopt. The test job also installs through

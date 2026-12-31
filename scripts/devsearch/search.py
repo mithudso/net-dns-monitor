@@ -188,8 +188,11 @@ def search(state: Path, query: str, mode: str = "hybrid", scope: str = "", limit
                 deadline = time.monotonic() + (0.04 if hits else 0.25)
                 total = 0
                 if len(hits) < limit:
+                    # Prefer a streaming path range. A state lookup sorts all
+                    # matching files before we can even check the deadline.
                     for row in db.execute(
-                        "SELECT p,sig,revision FROM files WHERE p>=? AND p<? AND state='current' ORDER BY p",
+                        """SELECT p,sig,revision FROM files
+                        WHERE p>=? AND p<? AND likely(state='current') ORDER BY p""",
                         (low, high),
                     ):
                         if time.monotonic() >= deadline or total >= 8 * 1024 * 1024:

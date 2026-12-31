@@ -51,7 +51,10 @@ value, and that every key has a field in the settings window.
 `scripts/appstore/shoot_screenshots.py`. It is not the source of runtime defaults;
 change `config.yaml` and `netdnsmonitor/config.py` together.
 
-Optional credentials, none of which belong in `config.yaml`:
+Optional credentials belong in the process environment or Keychain. A
+bundle launched by `scripts/start.sh` does not inherit terminal exports.
+Use the Credentials menu for that bundle. Keep credentials out of `config.yaml`.
+These placeholders illustrate the process environment for a direct source run.
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...   # enables LLM escalation
@@ -60,17 +63,16 @@ export SMTP_PASSWORD=...              # if the mail relay authenticates
 export FLEET_MACHINE_KEY=...          # optional signed fleet reporting
 ```
 
-For a Slack incoming webhook the URL *is* the credential, which is why it lives
-in the environment and is never echoed back in an error message. Email also
-needs a non-empty `email_recipients` in the config; with an empty list that
-channel stays inactive.
+Treat the entire Slack webhook URL as a secret. The Slack channel requires
+`slack_enabled` and a webhook. Email requires `email_enabled` and a nonempty
+`email_recipients` list.
 
 ## Running
 
 Three ways, for three purposes.
 
 ```bash
-./scripts/start.sh                    # foreground, as a real .app bundle
+./scripts/start.sh                    # launch the local .app bundle
 ./scripts/install.sh                  # build + install + LaunchAgent (idempotent)
 python3 -m netdnsmonitor.cli --help   # the CLI; no GUI needed
 ```
@@ -95,11 +97,14 @@ agent expecting completion.
 
 ## Testing
 
-The full gate, which is what CI runs:
+Run the application and documentation checks from the activated environment.
 
 ```bash
 ruff check . && ruff format --check . && python3 -m pytest -q
+python3 scripts/check_docs.py --collect-tests
 ```
+
+CI also runs the [DevSearch and storefront checks](TESTING.md#ci-gates).
 
 `ruff` is not optional here — the lint config selects `BLE` deliberately so the
 `# noqa: BLE001` markers keep meaning something, and each one marks a place
@@ -146,9 +151,10 @@ or a tick.
 
 | Var | Required | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | No | Enables LLM escalation. Omitted, escalation is skipped and the report is still written. |
+| `ANTHROPIC_API_KEY` | No | Enables optional diagnosis on direct builds. Without a key in either source, reports omit analysis. The store edition also requires consent. |
 | `SLACK_WEBHOOK_URL` | No | Enables the Slack channel. The URL is the credential. |
 | `SMTP_PASSWORD` | No | Only if the relay authenticates. |
+| `FLEET_MACHINE_KEY` | No | Signs reports for an enrolled machine. See [FLEET.md](FLEET.md). |
 | `NETDNS_DISTRIBUTION` | No | `appstore` forces the Mac App Store feature set outside the sandbox, so the gated paths can be exercised without building and signing a bundle. |
 
 `netdnsmonitor/credentials.py` reads each credential from the environment first,

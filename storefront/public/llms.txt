@@ -2,6 +2,8 @@
 
 > Net DNS Monitor watches connectivity and DNS from the macOS menu bar and records local incident reports when a connection fails.
 
+<!-- Verified-as-of: 2026-12-30 against storefront source. -->
+
 ## Product and support
 
 - [Net DNS Monitor](https://netdnsmonitor.com/): How the monitor diagnoses dropped connections, what the editions include, and how to install the app.

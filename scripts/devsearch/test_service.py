@@ -146,3 +146,58 @@ def test_lexical_survives_failed_and_superseded_jobs(workspace):
     scheduler.embed()
     assert status(state)["vectors"] == 0
     assert status(state)["vector_queue"] == 0
+
+
+def test_worker_start_failure_releases_pipe_and_backs_off(tmp_path, monkeypatch):
+    import multiprocessing
+
+    from .worker import Worker
+
+    child_ends = []
+
+    def fail_start(process):
+        raise OSError("private process detail")
+
+    context = multiprocessing.get_context("spawn")
+    make_pipe = context.Pipe
+
+    def capture_pipe():
+        parent, child = make_pipe()
+        child_ends.append(child)
+        return parent, child
+
+    monkeypatch.setattr(context, "Pipe", capture_pipe)
+    monkeypatch.setattr(context.Process, "start", fail_start)
+    worker = Worker(tmp_path)
+    before = time.monotonic()
+    assert worker.encode(["fixture"]) == []
+    assert worker.error == "OSError"
+    assert worker.process is None and worker.pipe is None
+    assert child_ends[0].closed
+    assert worker.retry > before
+    assert worker.encode(["fixture"]) == []
+    assert len(child_ends) == 1
+
+
+def test_exact_scan_streams_only_the_requested_directory(workspace, monkeypatch):
+    from . import search as reader
+    from .catalog import connection
+
+    cat, state = workspace
+    with cat.db:
+        cat.db.executemany(
+            "INSERT INTO files(p,state) VALUES(?,'current')",
+            [(f"sibling/{i}.py",) for i in range(5000)],
+        )
+
+    def bounded_connection(path):
+        db = connection(path)
+        # A global sort would consume the budget before yielding the first row.
+        db.set_progress_handler(lambda: 1, 5000)
+        return db
+
+    monkeypatch.setattr(reader, "connection", bounded_connection)
+    scope = cat.root / "project"
+    # Punctuation bypasses FTS, so the match must come from the literal scan.
+    (hit,) = search(state, "():", "exact", str(scope))["hits"]
+    assert hit["path"] == str(scope / "example.py")

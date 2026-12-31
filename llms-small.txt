@@ -1,16 +1,18 @@
 # net-dns-monitor — small retrieval guide
-> Source: repository worktree · remote URL omitted @ ef82c75 dirty
-> Generated: 2026-12-15 by crawl-repo-to-llms v1.2.0 (partial static adapter)
-> Census: 318 enumerated / 0 deep-read / 318 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ ef4f077 dirty
+<!-- Generated 2026-12-30 by scripts/generate_static_dossier.py. Paths from repo root. -->
+> Census: 319 enumerated / 0 deep-read / 319 shallow · partial: census only; no deep cards or executable inventory
 
 - Product/setup: README.md. [src: README.md#L1]
 - Agent constraints and verification: CLAUDE.md. [src: CLAUDE.md#L1]
 - Runtime architecture: docs/ARCHITECTURE.md. [src: docs/ARCHITECTURE.md#L1]
 - Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]
 - External effects: docs/external-calls.md; its numeric anchors are dated. [src: docs/external-calls.md#L1]
-- Development-only semantic tools: docs/MCP.md. [src: docs/MCP.md#L1]
+- Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]
+- DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]
+- Storefront checkout and downloads. [src: storefront/README.md#L1]
 - Test strategy: docs/TESTING.md. [src: docs/TESTING.md#L1]
 - Known limitations: docs/known-issues.md. [src: docs/known-issues.md#L1]
 - Release evidence: docs/APP_STORE_CHECKLIST.md and docs/APP_STORE_REVIEW_RESPONSE.md. [src: docs/APP_STORE_CHECKLIST.md#L1] [src: docs/APP_STORE_REVIEW_RESPONSE.md#L1]
 
-Every filemap card is shallow. Deep review coverage is recorded separately in manifest.json; it does not imply full deep cards. [asserted]
+Every filemap card is shallow. The separate review scope appears in docs/llms/manifest.json. [src: docs/llms/manifest.json]

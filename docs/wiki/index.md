@@ -7,5 +7,11 @@ Net DNS Monitor is a macOS menu-bar application with a command-line interface, a
 - [Testing](Testing.md) describes synthetic verification and its limits.
 - [Operations](Operations.md) links supported repair, fleet and release procedures.
 - [Security](Security.md) describes trust boundaries and reporting.
+- [Developer search](../MCP.md) separates the checkout index and the workspace service.
+- [Storefront](../../storefront/README.md) covers direct packages and checkout.
+- [Maintenance audit](../repo-bootstrap-audit-2026-12-30.md) records verification and gaps.
+
+When a command or boundary changes, update the authoritative guide first,
+then check the links here and in the topic pages.
 
 These pages are an offline navigation layer over the repository documentation. They do not establish that a service is installed, a network repair has run, or an App Store build is approved.

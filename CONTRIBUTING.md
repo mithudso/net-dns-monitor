@@ -22,9 +22,11 @@ python3.13 -m venv .venv
 
 - Add a test that fails without your change. Tests are plain pytest
   functions, and side effects are injected as callables.
-- If you add or remove tests, regenerate the counts in `docs/SCRIPTS.md` and
-  `docs/TESTING.md`. Get the total with
-  `python -m pytest -q --collect-only | grep -c '::'`.
+- Run the [DevSearch and storefront checks](docs/TESTING.md#ci-gates).
+- For changed application test counts, copy the table printed by
+  `.venv/bin/python scripts/check_docs.py --show-counts` into `docs/SCRIPTS.md`.
+  Update totals in `CLAUDE.md`, `docs/TESTING.md` and `docs/codebase-overview.md`.
+  Verify with `.venv/bin/python scripts/check_docs.py --collect-tests`.
 - Anything the suite cannot exercise (the menu bar app, the router, a real
   network switch) needs a manual check, described in the PR.
 - If you touch a subprocess or file path, rebuild the Mac App Store probe
