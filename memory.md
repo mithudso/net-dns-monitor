@@ -885,3 +885,19 @@ App Store Connect confirmed 1.3 (6) Waiting for Review at 05:26 UTC with
 automatic release after approval. Check Apple's decision before tagging
 the Store release. Enable the listing link only once the app is public.
 Independent clean-Mac, interactive menu-bar and two-Mac tests remain unverified.
+
+## v46 - 2027-01-01 - Local installation upgrade
+
+Delta: 1
+
+Backed up the previous bundles, login item, configuration and monitoring
+data privately. Installed signed direct Premium 1.3 (5) in the per-user
+Applications folder and refreshed the previous standalone launch path.
+Pointed the existing login item at the installed app. The separate
+system-owned Store submission package remains untouched.
+
+Verified the live manifest digest, notarization tickets, Gatekeeper and
+code signatures. The only active monitor loaded the installed executable
+and bundled runtime. Its 96 source files matched 7e6f684. The dashboard
+was visible and new readings followed the retained history. Configuration
+and existing reports were unchanged. No local upgrade steps remain.
