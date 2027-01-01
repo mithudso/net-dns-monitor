@@ -1,7 +1,8 @@
 # Mac App Store submission checklist
 
-**Build 1.0 (5)** received a Guideline 2.4.5 request on November 18, 2026.
-Start with [the reply and Notes](APP_STORE_REVIEW_RESPONSE.md) and step 9.
+**Build 1.3 (6)** was Waiting for Review on January 1, 2027. Automatic
+release after approval is enabled. Check App Store Connect for the latest
+decision before taking the post-approval steps in step 9.
 
 The original checklist dates to September 27, 2026. Section numbers (§n)
 refer to the [submission guide](APP_STORE_SUBMISSION.md).
@@ -272,10 +273,14 @@ Uploads so far (2026-09-27):
       and a launch recording.
 - [x] November 18, Guideline 2.4.5. Confirmed the signed build has the server
       entitlement and the optional LAN listener. Prepared the [review response](APP_STORE_REVIEW_RESPONSE.md).
-- [ ] Check the latest message and selected build. Save and verify section 2 in
-      **App Review Information → Notes**, preserving the attachments.
-- [ ] Send section 1 through **Reply to App Review** in the existing thread.
-      Wait for Apple's response before resubmitting.
+- [x] January 1, 2027. Updated and verified the review notes for 1.3 (6),
+      kept the previous walkthrough identified as 1.0 (5), and replied
+      in the existing thread with the incoming UDP behavior and steps to
+      verify it on two Macs. The thread showed four messages.
+- [x] Submitted 1.3 (6) from `7e6f684` at 05:26 UTC. After reloading,
+      App Store Connect showed one item, **Waiting for Review**, with
+      automatic release after approval. The installer SHA-256 is
+      `0b1f22d0c0618a9f73fb4fde5a6cd723a694770232dc256f79bb6acbc04dd76f`.
 - [ ] After approval, verify the approved build and its source revision against
       the release receipt before tagging it.
 

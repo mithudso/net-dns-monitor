@@ -876,7 +876,12 @@ description and review notes. Sent the approved reply about the optional
 UDP listener and two-Mac test. Confirmed four messages in the review thread.
 The support and privacy page changes merged separately in llms-explorer #474.
 
-Verify production downloads after deploying the reviewed storefront. Attach
-the processed build in App Store Connect, submit and check Apple's status.
-Keep the Store link disabled until a public listing exists. Independent
-clean-Mac, interactive menu-bar and two-Mac tests remain unverified.
+Merged #66 as 374a34b. The production deployment took 100% of traffic
+at 05:27 UTC on January 1. The public Free download and both manifests
+matched their signed release artifacts. Premium downloads still require
+payment. Both public support and privacy links returned the updated pages.
+
+App Store Connect confirmed 1.3 (6) Waiting for Review at 05:26 UTC with
+automatic release after approval. Check Apple's decision before tagging
+the Store release. Enable the listing link only once the app is public.
+Independent clean-Mac, interactive menu-bar and two-Mac tests remain unverified.
