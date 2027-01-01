@@ -13,23 +13,17 @@ internal_targets: []
 # reading another app's data, a separate opt-in, not a silent default).
 # Add the handful of sites you actually care about:
 domains: []
+# Example replacement for the line above: domains: ["example.com"]
 dns_controls: ["www.apple.com", "www.microsoft.com"]
 service_checks: []
 peer_discovery_enabled: false
 recovery_mode: "observe"
 profile_label: ""
 menu_sparkline: false
-  # - "example.com"
 
-# A name expected to always resolve, probed alongside the list above. It is the
-# control that separates "this one name is dead" from "the resolver is broken",
-# which is what makes auto-learned domains safe (see below). Set to null to
-# drop it -- with no control and no configured domains, a dead learned name
-# cannot be identified as dead.
-#
-# The Anthropic API host is the default because the app already needs to resolve
-# it for LLM escalation: a failing control means escalation was going to fail
-# anyway, so the probe result carries operational meaning.
+# Optional reference alongside domains and dns_controls. If you set this
+# to null, keep at least one name in those lists. A single failed reference
+# cannot confirm a DNS outage. Use at least two independent references.
 control_domain: "api.anthropic.com"
 
 # On top of the list above, any domain the unified log shows FAILING DNS

@@ -182,10 +182,15 @@ Measured, reproducible, and currently unfixed.
   Mac from a router or provider fault. Unsigned discovery is available for
   compatibility and gives low-confidence evidence. Require authentication
   and configure the same private key on each trusted Mac for signed discovery.
-- **History has gaps.** Recorded downtime uses retained episodes. The monitor
-  cannot infer uptime across sleep, missing records or time when it was
-  stopped. A comparison of two incidents can show a repeated symptom without
-  proving a common cause.
+- **History has gaps.** Episode spans can include time the monitor missed.
+  The [provider report](RELIABILITY.md#trend-warnings-and-reports) counts
+  downtime only between eligible readings on the same connection. Changing
+  the incident search leaves those measurements unchanged. Sleep, long gaps
+  and unconfirmed failures give no evidence of downtime.
+- **Test on a second Mac before distribution.** Verify a move to an unfamiliar
+  network, VPN reconnection, wake during a pending failure, VoiceOver reading
+  order, notifications and an upgrade from the prior signed build. The offline
+  fixtures cannot establish those outcomes.
 
 ## Decided
 

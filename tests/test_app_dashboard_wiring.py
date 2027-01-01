@@ -473,6 +473,30 @@ def test_no_secondary_button_falls_through_to_the_ladder(tmp_path, action_id):
     assert app._action_thread is None
 
 
+@pytest.mark.parametrize("status", ["queued", "denied", "no-bundle", "failed:RuntimeError"])
+def test_alert_button_reports_framework_status_without_simulating_an_outage(
+    tmp_path, monkeypatch, status
+):
+    app = make_app(tmp_path)
+    output = []
+    app._append_output = output.append
+    requests = []
+
+    def notify(message, title):
+        requests.append((title, message))
+        return status
+
+    monkeypatch.setattr("netdnsmonitor.alert.notify", notify)
+    monkeypatch.setattr("netdnsmonitor.alert.network_failed", lambda *a, **k: pytest.fail("outage"))
+    monkeypatch.setattr("netdnsmonitor.alert.bounce_dock", lambda *a, **k: pytest.fail("bounce"))
+    app.handle_dashboard_action("test_alert")
+
+    assert requests == [("Net-DNS-Monitor · Test alert", "This is a test notification.")]
+    assert output == [f"Test alert · UserNotifications status {status}\n"]
+    assert app.forensic.episode is None
+    assert app._action_thread is None
+
+
 def test_a_router_console_that_fails_to_open_is_reported_in_the_pane(tmp_path):
     app = make_app(tmp_path)
     output = []

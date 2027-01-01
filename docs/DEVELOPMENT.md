@@ -155,6 +155,10 @@ or a tick.
 | `SLACK_WEBHOOK_URL` | No | Enables the Slack channel. The URL is the credential. |
 | `SMTP_PASSWORD` | No | Only if the relay authenticates. |
 | `FLEET_MACHINE_KEY` | No | Signs reports for an enrolled machine. See [FLEET.md](FLEET.md). |
+| `NETDNS_PEER_KEY` | No | Shared secret for signed discovery on trusted networks. See [peer setup](RELIABILITY.md#compare-nearby-macs). |
+| `NETDNS_PREMIUM_ORDER_KEY` | No | Private order key for direct Premium updates. |
+| `NETDNS_REMEDIATION_DIR` | No | Isolates the remediation editor's files for development and tests. |
+| `NETDNS_EDITION`, `NETDNS_TEAM_ID` | Build only | The [direct builder](DIRECT_RELEASE.md) supplies the edition and team for packaging. |
 | `NETDNS_DISTRIBUTION` | No | `appstore` forces the Mac App Store feature set outside the sandbox, so the gated paths can be exercised without building and signing a bundle. |
 
 `netdnsmonitor/credentials.py` reads each credential from the environment first,

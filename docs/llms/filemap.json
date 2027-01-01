@@ -488,6 +488,14 @@
     "provenance": "[src: \"docs/repo-bootstrap-audit-2026-12-30.md\"#L1]"
   },
   {
+    "path": "docs/repo-bootstrap-audit-2026-12-31.md",
+    "role": "docs",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based docs retrieval entry. [asserted]",
+    "provenance": "[src: \"docs/repo-bootstrap-audit-2026-12-31.md\"#L1]"
+  },
+  {
     "path": "docs/requirements.md",
     "role": "docs",
     "importance": "ordinary",

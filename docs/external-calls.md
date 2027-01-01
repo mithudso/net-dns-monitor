@@ -195,3 +195,20 @@ contracts and offline tests. No installer, encoder or live checkout ran.
 | `scripts/devsearch/install.py` dependency setup and LaunchAgent | Explicit install only. The launchctl status check has a 10 s timeout. | Installation and live daemon health need a separate check. |
 | `storefront/worker.mjs` ASSETS, R2 and D1 | Worker binding calls have no application-level retry loop. | A failed archive lookup removes that offer and logs the edition. Order and download errors use the request error path. See `storefront/worker.test.mjs`. |
 | `storefront/payments.mjs` Stripe | A 10 s abort signal bounds each fetch. No automatic fetch retry. | Checkout and fulfillment tests use injected responses. Live billing and webhook delivery remain unverified. |
+
+## Connection monitoring in 1.2
+
+These entries supplement the older line references. Each call reports a
+local observation or an unavailable result. An endpoint failure cannot
+trigger a repair. Tests supply fake system readings and transports.
+
+| Boundary | Operation and retry | Observable result | Offline verification |
+|---|---|---|---|
+| `network_profiles._system_reader` | Direct builds read existing SystemConfiguration keys at refresh and recheck identity before privileged actions. No active discovery probe. | Ambiguous links or missing state suspend trusted actions until a later valid reading. | `tests/test_network_profiles.py` |
+| `Activity.power_events` | NSWorkspace sleep and wake callbacks reset pending checks. Wake requests a fresh reading. | Timeline markers separate pre-sleep readings from the new check. | `tests/test_connection_review.py`, `tests/test_app_ping_wiring.py` |
+| `activity.assess_services` | Direct builds read local route, VPN, radio and available ARP state before the endpoint batch. Command timeout is 0.6 s per invocation. | Without a confirmed VPN the monitor skips private VPN targets, including their DNS lookup. | `tests/test_service_monitor.py`, `tests/test_performance_probe.py` |
+| `ServiceMonitor.sample` | Up to 12 opt-in targets share a three-second default deadline, capped at ten seconds. DNS and TCP precede any HTTPS handshake and HEAD request. Outstanding workers prevent duplicate attempts. A later poll can retry. | Results show the reached stage. Late results stay out of later batches. No redirects or credentials. | `tests/test_service_monitor.py` |
+
+[Logging](logging.md) covers local write failures. [Retention](caching-and-optimization.md)
+describes the history bounds. The user reviews the provider report before
+saving it locally. Neither export format contacts the provider.

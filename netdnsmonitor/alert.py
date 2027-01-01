@@ -1,32 +1,10 @@
-"""Raise the user's attention when the ping heartbeat fails: bounce the Dock
-tile and post a notification saying the network failed.
+"""Request nonmodal notifications for ping warnings and manual tests.
 
-Three deliberate choices here.
-
-**Dock bounce, not a modal alert.** `rumps.alert` puts up an NSAlert, which is
-modal and blocks the run loop until someone dismisses it. During an outage with
-the user away from the machine that would freeze all three timers -- the
-incident poll, the resolution batch, and this heartbeat -- for as long as the
-dialog sits there. So the attention-getter is
-`NSApplication.requestUserAttention_`, which is what "bounce the icon"
-means in AppKit terms and does not block anything.
-
-`NSCriticalRequest` (verified to be 0 on macOS 26.4) bounces until the app is
-activated or the request is cancelled, as opposed to `NSInformationalRequest`
-which bounces once for a second. Critical is the right reading of the request,
-but it means a two-second Wi-Fi blip would otherwise leave the Dock bouncing
-forever, so `stop_bouncing` cancels the request on recovery. The user still
-gets the notification as the durable record of what happened.
-
-**Failures are logged, not swallowed.** dock_icon.py's `except Exception: pass`
-is right for a cosmetic tint, but this module *is* the feature -- a silent
-no-op here (a renamed selector, a notification API that has finally been
-removed) would look exactly like a network that never failed. Everything is
-still caught, because every caller is on the main run loop -- the ping drain
-in `App` and the "Test network alert" menu callback -- and an exception that
-escapes there kills the rumps timer for the rest of the session. It goes to
-stderr instead, which the LaunchAgent redirects to
-~/Library/Logs/net-dns-monitor.launchd.log.
+An ICMP filter can suppress replies while connectivity still works. Missed
+heartbeats trigger a warning and a separate check in the app. Neither a
+missed heartbeat nor a manual notification test requests Dock attention.
+Keeping the callback nonmodal lets monitoring continue while the user is away.
+Failures are logged to stderr so a missing banner can be investigated.
 
 **Notification path.** `user_notify.post` goes first: UserNotifications
 (`UNUserNotificationCenter`), which replaced the deprecated
@@ -54,10 +32,8 @@ RunFn = Callable[..., object]
 AppFn = Callable[[], object]
 PostFn = Callable[[str, str, str], str]
 
-# Every request id bounce_dock has been handed and not yet cancelled. A list,
-# not one slot: with ping_alert_repeat_seconds set the alert re-fires during an
-# outage, and each call is a separate critical request that AppKit keeps
-# bouncing until it is cancelled by its own id.
+# Explicit callers can request attention more than once. AppKit requires
+# a separate cancellation for each request ID.
 _attention_requests: list[int] = []
 
 

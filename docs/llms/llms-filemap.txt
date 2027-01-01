@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ 0b1e7a1 dirty
+> Source: repository worktree · remote URL omitted @ 3a2773c dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 350 enumerated / 0 deep-read / 350 shallow · partial: census only; no deep cards or executable inventory
+> Census: 351 enumerated / 0 deep-read / 351 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -64,6 +64,7 @@
 - "docs/repo-bootstrap-audit-2026-10-04.md" | docs | high | shallow. [src: "docs/repo-bootstrap-audit-2026-10-04.md"#L1] Role and importance are retrieval hints. [asserted]
 - "docs/repo-bootstrap-audit-2026-11-12.md" | docs | high | shallow. [src: "docs/repo-bootstrap-audit-2026-11-12.md"#L1] Role and importance are retrieval hints. [asserted]
 - "docs/repo-bootstrap-audit-2026-12-30.md" | docs | high | shallow. [src: "docs/repo-bootstrap-audit-2026-12-30.md"#L1] Role and importance are retrieval hints. [asserted]
+- "docs/repo-bootstrap-audit-2026-12-31.md" | docs | ordinary | shallow. [src: "docs/repo-bootstrap-audit-2026-12-31.md"#L1] Role and importance are retrieval hints. [asserted]
 - "docs/requirements.md" | docs | ordinary | shallow. [src: "docs/requirements.md"#L1] Role and importance are retrieval hints. [asserted]
 - "docs/runbooks/app-store-release.md" | docs | ordinary | shallow. [src: "docs/runbooks/app-store-release.md"#L1] Role and importance are retrieval hints. [asserted]
 - "docs/runbooks/manual-failover.md" | docs | high | shallow. [src: "docs/runbooks/manual-failover.md"#L1] Role and importance are retrieval hints. [asserted]

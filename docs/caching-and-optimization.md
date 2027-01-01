@@ -37,3 +37,19 @@ search narrows the file path range before checking chunk text. Search verifies
 the current source digest before returning an excerpt. The offline fixtures in
 `scripts/devsearch/test_catalog.py` exercise the plans and ordering without a
 live index. See [MCP.md](MCP.md) for the two independent services.
+
+## Connection measurements
+
+`Activity` keeps 3,600 recent readings and at most 512 pending writes.
+Successful batches can refresh the chart archive and warning outcomes every
+ten minutes. `observations.Log` uses a two-second SQLite busy timeout. On the
+first write and at hourly trims it discards rows older than 61 days or more
+than a minute ahead of the batch and retains at most 180,000 rows. A trim
+can shorten the comparison window. The preview reports missing coverage.
+
+Only a provider report preview loads both comparison periods and the
+preceding reading. Ordinary dashboard refreshes and incident searches
+skip that query. Service statistics keep up to 20 eligible observations
+per target in memory. A change of network, VPN flags or target list clears
+that history. Regression coverage lives in `tests/test_connection_review.py`
+and `tests/test_service_monitor.py`.

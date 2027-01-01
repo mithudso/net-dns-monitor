@@ -402,16 +402,10 @@ def build_notifier(config: dict, env: Optional[Mapping[str, str]] = None):
 
 
 def anchor_domains(config: dict) -> list[str]:
-    """The names that are probed but never learned and never pruned: the user's
-    own `domains` plus the control domain.
+    """Return configured names that the learner must never prune.
 
-    The control domain is what makes dead-name pruning possible at all. Learned
-    domains are by definition names that *failed*, so on the default config
-    (`domains: []`) every probed name is a learned failure and "some other
-    domain resolved" can never be true -- one dead name would pin a permanent
-    false DNS incident. A name known to resolve breaks that tie: control up +
-    learned name down means the name is dead; control down means DNS really is
-    broken and nothing is pruned.
+    A successful reference can help identify a failing learned name.
+    The classifier needs corroborating failures before declaring DNS down.
     """
     anchors = list(config.get("domains") or [])
     control = config.get("control_domain")
@@ -2934,8 +2928,8 @@ class NetDnsMonitorApp(rumps.App):
             self._open_path(self.config["forensic_episodes_dir"], make_dir=True)
             return
         if action_id == "test_alert":
-            self.test_network_alert(None)
-            self._append_output("Fired a test alert: the Dock should bounce.\n")
+            status = self.test_network_alert(None)
+            self._append_output(f"Test alert · UserNotifications status {status}\n")
             return
 
         # The log column's own controls. Handled here, before the ladder-step
@@ -3786,15 +3780,9 @@ class NetDnsMonitorApp(rumps.App):
         return f"ok: opened {path}"
 
     @rumps.clicked("Test network alert")
-    def test_network_alert(self, _sender):
-        """Fire the alert on demand.
-
-        Whether macOS actually draws a notification banner depends on
-        notification authorisation for this bundle, which the process cannot
-        observe from the inside. This makes that answerable in one click instead
-        of by waiting for a real outage.
-        """
-        alert.network_failed(heartbeat_label(self.config), error="test alert, not a real outage")
+    def test_network_alert(self, _sender) -> str:
+        """Request a test banner. Only the user can tell whether it appeared."""
+        return alert.notify("This is a test notification.", title=f"{alert.APP_NAME} · Test alert")
 
     # --- router ------------------------------------------------------------
 

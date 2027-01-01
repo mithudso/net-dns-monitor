@@ -793,4 +793,26 @@ the storefront assets, privacy wording and download settings at promotion.
 
 Delta: 1
 
-Active on product/connection-insights-12 from 0b1e7a1. Implement all eight recommendation groups for direct version 1.2. Verify the integrated journeys, run the applicable optimizer family, then bootstrap. Preserve existing signed releases and the App Store version. Keep live network changes, private data and semantic indexing outside this work.
+Implemented the eight recommendation groups for direct 1.2 (3).
+The desktop monitor requests independent confirmation after ping loss,
+distinguishes DNS failures from individual names, separates sleep from
+downtime and retains a five-minute recap. Added per-network recovery
+choices, durable repair limits, trusted discovery, optional service checks,
+native history controls, warning outcomes and reviewed provider PDFs.
+New installations start in Observe. The App Store version is independent.
+
+After integration the applicable deep optimizers ran. The bootstrap pass
+started at implementation commit `3a2773c`. It corrected the manual test
+notification and updated the guides, defaults and static source maps.
+See [the review](docs/repo-bootstrap-audit-2026-12-31.md) for evidence,
+uncertified paths and remaining limits. No semantic work or live repairs.
+
+Final local checks passed 3,535 app tests, 70 DevSearch tests and 10
+storefront tests. The optional supervisor comparison lacked its reference
+package. Ruff, documentation, hidden AppKit and PDFKit checks passed.
+Both direct images and the sandboxed build with probe were local ad-hoc
+builds. The signed 1.1 artifacts and production services were unchanged.
+
+Deliver through the pull request checks and verify the merged tree.
+Before distribution, verify Finder installation and upgrade, roaming,
+VoiceOver, notifications and real network behavior on test hardware.

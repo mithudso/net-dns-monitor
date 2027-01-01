@@ -200,3 +200,20 @@ When the Worker cannot check an archive, it emits a warning with event
 buyer and order details. The page can still show the other edition.
 `storefront/worker.test.mjs` checks the warning and the response. A missing
 package is a normal unavailable offer and does not itself imply a service error.
+
+## Private connection records
+
+The desktop monitor stores `connection-checks.sqlite3` beside the configured
+history file. When a batch fails, the dashboard warns that coverage may be
+incomplete and schedules a reload on a later batch. The failed batch can be
+lost. A comparison read failure still allows the incident list to appear.
+Keep these files private. Use the reviewed [provider summary](RELIABILITY.md#trend-warnings-and-reports)
+to share selected measurements.
+
+Direct builds store network choices in `network-profiles.json` and repair
+reservations in `repair-budget.json`. A reservation precedes the attempt.
+The store trims attempts outside the rolling hour and keeps the latest
+time for each step for up to one day. A backwards clock or unreadable
+record prevents automatic repair. Check the Mac's clock and file access
+before retrying. Deleting the record loses the budget history.
+See `tests/test_network_profiles.py` and `tests/test_connection_review.py`.

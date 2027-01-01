@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3532 tests; the whole decision surface
+python3 -m pytest -q          # 3536 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3532 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3532 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3536 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -880,7 +880,7 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3532 tests collected, with skips reported separately
+python3 -m pytest -q            # 3536 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
@@ -906,8 +906,8 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 63 | `test_console.py` |
 | 60 | `test_dashboard.py` |
 | 60 | `test_cli_console.py` |
+| 59 | `test_app_dashboard_wiring.py` |
 | 58 | `test_maintenance_tooling_regressions.py` |
-| 55 | `test_app_dashboard_wiring.py` |
 | 54 | `test_peers.py` |
 | 54 | `test_cli.py` |
 | 51 | `test_system_log.py` |
@@ -996,7 +996,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 2 | `test_maintenance_resume_safety.py` |
 | 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3532** | **total** |
+| **3536** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,

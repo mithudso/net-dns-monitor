@@ -76,7 +76,7 @@ DEFAULT_CONFIG = {
     "resolution_max_workers": 10,
     # Fast liveness heartbeat, separate from the incident poll above. One ICMP
     # echo requests to ordered targets every few seconds; it drives the menu bar
-    # stats, the Dock tile, and the network-failed alert, and never the repair
+    # stats, the Dock tile, and a ping warning. It never triggers the repair
     # ladder or escalation. See ping.py for why this uses ICMP while prober.py
     # deliberately does not.
     # Pinged before ping_host; blank or null turns it off. A native IPv6 reply
@@ -89,32 +89,18 @@ DEFAULT_CONFIG = {
     # leave over. On an IPv6-only DNS64/NAT64 network (App Review's, Guideline
     # 2.5.5) the IPv6 literal may have no route and `/sbin/ping` has no IPv4 to
     # use, but a host NAME resolves to a synthesized NAT64 address that ping6 can
-    # reach. Without it the heartbeat reads that network as down and raises a
-    # "network failed" alert while every TCP and DNS probe works. Blank or null
-    # turns it off.
+    # reach. Without it, the heartbeat may miss replies while all TCP and DNS
+    # checks succeed. Blank or null turns it off.
     "ping_host_name": "dns.google",
     "ping_interval_seconds": 5,
     # Bounds the entire heartbeat across all targets, so keep it
     # comfortably under ping_interval_seconds.
     "ping_timeout_seconds": 2.0,
-    # Consecutive failed pings before the alert fires.
-    #
-    # 1 is the literal reading of "if it fails a ping, alert" and was the original
-    # default. It was changed to 2 on evidence from this machine: three episodes
-    # in ~22 minutes, of which one was a real 2m35s outage (corroborated by the
-    # anti-flap gate reporting external_reachable: False) and the rest cleared
-    # within a single 5-second tick -- i.e. lone dropped Wi-Fi packets, each one
-    # opening a forensic episode and bouncing the Dock.
-    #
-    # At 2, a single lost echo request is ignored and a real outage still alerts
-    # within 10 seconds. Set it back to 1 if you would rather see every dropped
-    # packet.
+    # Isolated Wi-Fi losses caused spurious warnings at a threshold of one.
+    # Repeated misses request an independent connectivity check.
     "ping_failure_threshold": 2,
-    # 0 means one alert per outage: the alert fires on the failure edge and then
-    # stays quiet until pings succeed again. Set it to e.g. 300 to be re-alerted
-    # every 5 minutes while the network stays down. The Dock bounce is a
-    # critical-priority request that keeps bouncing until the app is activated,
-    # so a long outage stays visible without any repeat.
+    # Zero suppresses further warnings until a reply re-arms the heartbeat.
+    # Set to 300 for reminders every five minutes while replies are missing.
     "ping_alert_repeat_seconds": 0,
     # How many recent pings the loss percentage in the menu bar averages over.
     # 12 at a 5-second cadence is the last minute.

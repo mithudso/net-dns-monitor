@@ -123,20 +123,18 @@ Switch back to preferred now
 Refresh network status
 ```
 
-The switch buttons skip the policy — a person clicking a button has already
-supplied the judgement the rate brakes exist to substitute for — but not the
-execution safety: the permutation guard and the read-back verification still
-apply, and the result is reported in a notification.
-
-**Three modes**, set by which keys you fill in:
+In a repair-capable direct edition, trust the current network first.
+**Observe** skips switches. **Assist** asks before a manual switch.
+**Automatic** allows repairs but keeps switching manual. **Resilient**
+also allows automatic switching when configured. A manual switch checks
+the current network again, validates the service order and reads back the
+result. See [recovery modes](docs/RELIABILITY.md).
 
 | `failover_enabled` | Both names set | Behaviour |
 |---|---|---|
-| `false` | no | Off entirely |
-| `false` | yes | **Manual only** — buttons work, nothing moves on its own |
-| `true` | yes | Automatic, buttons still available |
-
-Manual-only is the way to try this before trusting it unattended.
+| `false` | no | Off |
+| `false` | yes | Manual controls subject to the selected mode |
+| `true` | yes | Automatic in Resilient when the safety checks pass |
 
 **The one failure this addresses.** A link that is *up but not carrying
 traffic* — it has a cable and an address, so macOS keeps it primary and keeps

@@ -9,7 +9,7 @@ Importance marks come from the repo dossier (`crawl-repo-to-llms`, generated at
 `22b52bf`): **critical** means a change can break the build, the gate or every
 user; **high** means a change can break a feature or mislead a reader. Unmarked
 files are ordinary. The original descriptions were checked on 2026-09-14 (`a6aab33`). Static tooling
-and documentation entries were refreshed on 2026-12-30. This update does not establish
+and connection monitoring entries were refreshed on 2026-12-31. This update does not establish
 that every module description or historical call-site anchor was revalidated.
 `docs/high_signal_file_index.json` holds the same marks in machine-readable form.
 
@@ -128,7 +128,7 @@ a real default.
 ## `tests/`
 
 Plain pytest functions with injected fakes. The suite runs offline;
-`docs/TESTING.md` has the commands and the count (`3532`).
+`docs/TESTING.md` has the commands and the count (`3536`).
 
 `tests/conftest.py` (high) holds four autouse fixtures. Each one keeps every
 test away from something real:
