@@ -472,6 +472,8 @@ performance_sensitivity: 1.0
 performance_baseline_rtt: true
 performance_baseline_loss: true
 performance_baseline_dns: true
+# Compare response times from existing service checks on each identified network.
+performance_baseline_apps: true
 performance_baseline_throughput: true
 
 # Analysis and updates

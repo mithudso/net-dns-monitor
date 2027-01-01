@@ -445,3 +445,9 @@ Upgrade my local installed version
 Delta: 1
 
 Implement all recommendations
+
+## v47 - 2027-01-01 - Application health and troubleshooting
+
+Delta: 1
+
+Implement all recommendations

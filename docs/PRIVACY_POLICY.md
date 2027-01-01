@@ -74,10 +74,16 @@ of each configured service destination. Someone with the database could
 match a known address against its hash. The table omits the address itself
 and raw logs. Weekly summaries can include local network labels. They
 remain on this Mac and expire after 61 days as new reports are saved.
-Extra checks during slow diagnosis or a requested one-minute capture
-use the same configured destinations. They can increase request frequency.
+Extra checks during slow diagnosis, **Test again** or a requested one-minute
+capture use the same configured destinations. They can increase request frequency.
 Historical comparisons and warnings use these local readings. A PDF
 includes the summary reviewed in Preview and stays local until you share it.
+
+Settings keeps a private draft beside your configuration on this Mac.
+It can contain changed switches, numbers, recovery mode and built-in service
+selections with their previous values. It excludes custom addresses, free
+text and credentials. Saving or reloading clears the draft. Reviewing a
+draft or backup makes no change to active settings.
 
 Direct builds use macOS network information to recognize a connection.
 Profiles store locally salted identifiers for the link, gateway, DNS and

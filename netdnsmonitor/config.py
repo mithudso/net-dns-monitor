@@ -41,6 +41,7 @@ DEFAULT_CONFIG = {
     "performance_baseline_rtt": True,
     "performance_baseline_loss": True,
     "performance_baseline_dns": True,
+    "performance_baseline_apps": True,
     "performance_baseline_throughput": True,
     "deferred_analysis": False,
     "local_ai_model": "",

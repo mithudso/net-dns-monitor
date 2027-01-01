@@ -225,7 +225,7 @@ def assess(
             f"{count} service check{'s' if count != 1 else ''} failed."
             + (f" Affected stages · {phases}." if phases else ""),
             "Address and DNS checks passed. The service may use a different route.",
-            "Review the failed stage in Applications and compare with another device.",
+            "Choose Test again to recheck the affected services. Compare with another device before changing network settings.",
         )
     passed = "Address and DNS checks passed."
     if (

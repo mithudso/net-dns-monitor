@@ -1,17 +1,18 @@
 """Select and replay one saved incident from unbucketed local measurements.
 
-Storage access runs on the record and History workers. A marker is the original SQLite timestamp,
-never an offset into the rolling graph or a timestamp guessed from a legacy
-episode file. Reports are built from measured numbers and fixed descriptions.
+Storage access runs on the record and History workers. A marker uses the
+original SQLite timestamp and, for simultaneous application failures, a
+private service token. Reports contain measured numbers and fixed descriptions.
 """
 
 from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from sqlite3 import Connection
+from sqlite3 import Connection, Cursor, Row
 
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
@@ -19,6 +20,7 @@ from netdnsmonitor import replay
 
 _OPEN = ("Stall marked", "Automatic capture")
 _CLOSE = ("Capture complete", "Capture stopped")
+type Marker = float | tuple[float, str]
 _PROBES = {
     f"Address {address} · DNS {dns}"
     for address in ("passed", "failed", "unknown")
@@ -44,10 +46,12 @@ class Incident:
     at: float
     network: str | None
     kind: str
+    service: str = ""
 
-    def title(self, labels: dict) -> str:
+    def title(self, labels: dict, names: dict) -> str:
         label = labels.get(self.network, "Network") if self.network else "Unidentified"
-        return f"{datetime.fromtimestamp(self.at):%b %d %H:%M:%S} · {self.kind} · {label}"
+        kind = f"{names[self.service]} · {self.kind}" if self.service else self.kind
+        return f"{datetime.fromtimestamp(self.at):%b %d %H:%M:%S} · {kind} · {label}"
 
 
 def _schema(db: Connection) -> None:
@@ -56,18 +60,22 @@ def _schema(db: Connection) -> None:
     )""")
 
 
-def _window(db: Connection, incident: Incident, now: float) -> tuple[list[dict], list[dict]]:
-    marked = incident.kind in _OPEN
-    start = incident.at - 300 if marked else incident.at
-    end = min(now, incident.at + 60) if marked else now
-    checks = []
-    for item in db.execute(
+def _path(db: Connection, start: float, end: float) -> Cursor:
+    return db.execute(
         """SELECT at, network, status, cadence, rtt_ms, loss_pct, dns_ms, signal, lan, peers,
                CASE WHEN event='Wake' THEN 'Wake' WHEN event LIKE 'Repair · %' THEN 'Repair · attempted'
                     ELSE '' END AS event
            FROM samples WHERE at BETWEEN ? AND ? ORDER BY at""",
         (start, end),
-    ):
+    )
+
+
+def _window(db: Connection, incident: Incident, now: float) -> tuple[list[dict], list[dict]]:
+    marked = incident.kind in _OPEN
+    start = incident.at - 300 if marked else incident.at
+    end = min(now, incident.at + 60) if marked else now
+    checks = []
+    for item in _path(db, start, end):
         row = dict(item)
         # A saved mark has a fixed window. An interruption can be much
         # longer. Stop at its first result or break in observation.
@@ -92,7 +100,7 @@ def _window(db: Connection, incident: Incident, now: float) -> tuple[list[dict],
     events = [
         dict(row)
         for row in db.execute(
-            "SELECT at, network, name, result, service, elapsed, sample_kind FROM timeline "
+            "SELECT at, network, name, result, service, elapsed, sample_kind, prior_failures FROM timeline "
             "WHERE at BETWEEN ? AND ? ORDER BY at, rowid LIMIT 8192",
             (start, end),
         )
@@ -158,7 +166,114 @@ def retain(log: obs.Log, closing: list[timeline.Event], beats: list[dict], now: 
             SELECT at FROM marked_windows ORDER BY at DESC LIMIT -1 OFFSET 100)""")
 
 
-def _choices(db: Connection, start: float, end: float, scope: str | None) -> dict[float, Incident]:
+def _poll(db: Connection, at: float, network: str) -> Row | None:
+    """The completed service check ordinarily trails its initiating poll."""
+    row = db.execute(
+        "SELECT at, network, cadence FROM samples WHERE at<=? ORDER BY at DESC LIMIT 1",
+        (at,),
+    ).fetchone()
+    if (
+        row
+        and row["network"] == network
+        and 0 <= at - row["at"] < (obs.number(row["cadence"]) or 0)
+    ):
+        return row
+    return None
+
+
+def _linked(db: Connection, left: Row, right: Row) -> bool:
+    if right["network"] != left["network"] or right["at"] <= left["at"]:
+        return False
+    if right["prior_failures"] is None:
+        # 1.4 recorded the mode, but not the gate. Require an identified
+        # routine poll for each reading and use its historical cadence.
+        poll = _poll(db, right["at"], right["network"])
+        if (
+            not poll
+            or poll["at"] <= left["at"]
+            or right["at"] - left["at"] > 1.6 * poll["cadence"]
+            or not _poll(db, left["at"], left["network"])
+        ):
+            return False
+    elif not right["prior_failures"]:
+        return False
+    return not db.execute(
+        """SELECT 1 FROM samples WHERE at>? AND at<=?
+           AND (network IS NOT ? OR status='sleep' OR event='Wake') LIMIT 1""",
+        (left["at"], right["at"], right["network"]),
+    ).fetchone()
+
+
+def _prior_failure(db: Connection, row: Row) -> Row | None:
+    prior = db.execute(
+        """SELECT at, network, service, result, prior_failures FROM timeline
+           WHERE at<? AND service=? AND sample_kind='regular' AND name='Service'
+           ORDER BY at DESC, rowid DESC LIMIT 1""",
+        (row["at"], row["service"]),
+    ).fetchone()
+    if prior and timeline.failed_service_result(prior["result"]) and _linked(db, prior, row):
+        return prior
+    return None
+
+
+def _service_choices(
+    db: Connection, start: float, end: float, scope: str | None
+) -> Iterator[Incident]:
+    found = 0
+    for row in db.execute(
+        """SELECT at, network, service, result, prior_failures FROM timeline
+           WHERE at BETWEEN ? AND ? AND (? IS NULL OR network=?)
+           AND name='Service' AND sample_kind='regular' AND result GLOB '* failed*'
+           AND (prior_failures=1 OR prior_failures IS NULL) ORDER BY at DESC, rowid DESC""",
+        (start, end, scope, scope),
+    ):
+        if (
+            not row["network"]
+            or not row["service"]
+            or not timeline.failed_service_result(row["result"])
+        ):
+            continue
+        first = _prior_failure(db, row)
+        if not first or first["at"] < start:
+            continue
+        if row["prior_failures"] is None and _prior_failure(db, first):
+            continue
+        yield Incident(first["at"], first["network"], "Application incident", first["service"])
+        found += 1
+        if found == 100:
+            break
+
+
+def _service_window(
+    db: Connection, incident: Incident, now: float
+) -> tuple[list[dict], list[timeline.Event]]:
+    events = []
+    prior = None
+    for row in db.execute(
+        """SELECT at, network, name, result, service, elapsed, sample_kind, prior_failures
+           FROM timeline WHERE at BETWEEN ? AND ? AND name='Service'
+           AND sample_kind='regular' AND service=? ORDER BY at, rowid LIMIT 8192""",
+        (incident.at, now, incident.service),
+    ):
+        if row["network"] != incident.network or (prior and not _linked(db, prior, row)):
+            break
+        if row["prior_failures"] is not None and row["prior_failures"] != len(events):
+            break
+        if not timeline.failed_service_result(row["result"]) and row["result"] != "Passed":
+            break
+        events.append(timeline.Event(**row))
+        if row["result"] == "Passed":
+            break
+        prior = row
+    if len(events) < 2 or events[1].result == "Passed":
+        return [], []
+    poll = _poll(db, incident.at, incident.network)
+    start = poll["at"] if poll else incident.at
+    rows = [dict(row) for row in _path(db, start, events[-1].at)]
+    return rows, events
+
+
+def _choices(db: Connection, start: float, end: float, scope: str | None) -> dict[Marker, Incident]:
     # Inspect the actual predecessor *before* filtering by network. A return
     # to an interrupted network starts a new visit even at a short interval.
     result = {}
@@ -183,6 +298,9 @@ def _choices(db: Connection, start: float, end: float, scope: str | None) -> dic
         (*_OPEN, *_OPEN, start, end, scope, scope),
     ):
         result[at] = Incident(at, network, kind)
+    for item in _service_choices(db, start, end, scope):
+        # All endpoints in a single sampling round share the same timestamp.
+        result[item.at, item.service] = item
     return result
 
 
@@ -261,24 +379,43 @@ def _report(
     marker = incident.at
     marked = incident.kind in _OPEN
     start = marker - 300 if marked else marker
-    end = marker + 60 if marked else rows[-1]["at"]
+    if incident.service:
+        start = min(rows[0]["at"], marker) if rows else marker
+        end = events[-1].at
+    else:
+        end = marker + 60 if marked else rows[-1]["at"]
     checks = [r for r in rows if r.get("network") == incident.network and r.get("cadence")]
     counts = Counter(r["status"] for r in checks)
-    groups = obs.periods(rows, start, end, split=True, include_sleep=True)
-    measured = groups[incident.network].durations
-    elsewhere = sum(g.durations["covered"] for key, g in groups.items() if key != incident.network)
-    asleep = groups[None].durations["sleep"]
-    missing = max(0, min(end, now) - start - measured["covered"] - elsewhere - asleep)
     lines, recovery = _checks(rows, incident)
     tokens = dict.fromkeys(e.service for e in events if e.network == incident.network and e.service)
     names = {key: (aliases or {}).get(key, f"Service {i}") for i, key in enumerate(tokens, 1)}
-    lines.extend(_events(events, incident, names, rows))
     path = (
         "Selected network"
         if incident.network
         else "Unidentified network · readings may span connections. Continuity unknown."
     )
-    if incident.network:
+    if incident.service:
+        # Always show both readings that opened this incident, even if the
+        # stage repeated. Only a subsequent regular pass can close it.
+        for i, event in enumerate(events):
+            if i < 2 or event.result != events[i - 1].result or i == len(events) - 1:
+                lines.append((event.at, event.describe(names)))
+        passed = events[-1].result == "Passed"
+        recovery = (
+            f"{names[incident.service]} responded again at {_clock(end)} on the same network."
+            if passed
+            else "Recovery unconfirmed. No subsequent pass in the continuous regular checks shown."
+        )
+        interval = f"{names[incident.service]} · {len(events) - int(passed)} consecutive failed regular checks."
+        coverage = "Application failures alone do not establish provider downtime."
+    elif incident.network:
+        groups = obs.periods(rows, start, end, split=True, include_sleep=True)
+        measured = groups[incident.network].durations
+        elsewhere = sum(
+            g.durations["covered"] for key, g in groups.items() if key != incident.network
+        )
+        asleep = groups[None].durations["sleep"]
+        missing = max(0, min(end, now) - start - measured["covered"] - elsewhere - asleep)
         interval = "Contiguous checks from the first confirmed failure."
         coverage = (
             f"{measured['covered']:.0f} s measured · {measured['down']:.0f} s measured downtime\n"
@@ -288,8 +425,12 @@ def _report(
         interval = "Neighboring failed checks grouped by time."
         coverage = "Monitoring coverage, interruption count and downtime unavailable."
         recovery = "Recovery unconfirmed because the network could not be identified."
+    if not incident.service:
+        lines.extend(_events(events, incident, names, rows))
     stamp = datetime.fromtimestamp(marker).astimezone()
     symptoms = f"Failed address checks {counts['network']} · Failed DNS checks {counts['dns']} · Ping loss only {counts['ping']}"
+    if incident.service and not checks:
+        symptoms = "No concurrent address or DNS readings available."
     local_failures = sum(r["status"] == "network" and r.get("lan") == 0 for r in checks)
     if local_failures:
         step = (
@@ -354,7 +495,7 @@ def read(
     now: float,
     days: int,
     scope: str | None,
-    marker: float | None,
+    marker: Marker | None,
     labels: dict,
     aliases: dict,
     *,
@@ -373,25 +514,37 @@ def read(
         _schema(db)
         db.execute("BEGIN")
         choices = _choices(db, now - days * obs.DAY, now, scope)
-        data = dict(captures=[(t, choices[t].title(labels)) for t in sorted(choices, reverse=True)])
+        names = dict(aliases)
+        captures = []
+        for key, item in sorted(choices.items(), key=lambda pair: pair[1].at, reverse=True):
+            if item.service and item.service not in names:
+                names[item.service] = f"Archived service {len(names) + 1}"
+            captures.append((key, item.title(labels, names)))
+        data = dict(captures=captures)
         if marker is None:
             return data
         incident = choices.get(marker)
         if not incident:
             return {**data, **unavailable}
-        snapshot = db.execute(
-            "SELECT observations FROM marked_windows WHERE at=? AND network IS ? AND kind=?",
-            (marker, incident.network, incident.kind),
-        ).fetchone()
-        if snapshot:
-            rows, saved, beats = json.loads(snapshot[0])
-        else:
-            rows, saved = _window(db, incident, now)
+        if incident.service:
+            rows, events = _service_window(db, incident, now)
+            if not events:
+                return {**data, **unavailable}
             beats = []
-        events = [timeline.Event(**row) for row in saved]
+        else:
+            snapshot = db.execute(
+                "SELECT observations FROM marked_windows WHERE at=? AND network IS ? AND kind=?",
+                (marker, incident.network, incident.kind),
+            ).fetchone()
+            if snapshot:
+                rows, saved, beats = json.loads(snapshot[0])
+            else:
+                rows, saved = _window(db, incident, now)
+                beats = []
+            events = [timeline.Event(**row) for row in saved]
     data.update(
-        history_status=f"{incident.title(labels)} · Single incident",
-        history=_report(incident, rows, events, now, beats, aliases),
+        history_status=f"{incident.title(labels, names)} · Single incident",
+        history=_report(incident, rows, events, now, beats, names),
         preview=_report(incident, rows, events, now, beats) if preview else "",
     )
     return data

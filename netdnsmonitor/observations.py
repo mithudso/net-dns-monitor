@@ -297,6 +297,18 @@ class Log:
         if trim:
             self._last_trim = now
 
+    def network_keys(self, now):
+        """Preserve label numbering for the full two-month report range."""
+        with self._db() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    """SELECT network FROM samples WHERE at BETWEEN ? AND ?
+                       AND network IS NOT NULL GROUP BY network ORDER BY min(at)""",
+                    (now - 60 * DAY, now),
+                )
+            ]
+
     def read(self, now, days=30, *, predecessor=False):
         if not self.path.exists():
             return []
@@ -309,13 +321,16 @@ class Log:
                 ).fetchone()
                 if row:
                     earlier.append(dict(row))
-            return earlier + [
-                dict(r)
-                for r in db.execute(
-                    "SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at",
-                    (now - days * DAY, now),
-                )
-            ]
+            # Use the names from the projection once. Looking up every key
+            # in a sqlite3.Row walks its columns for every field of every poll.
+            cursor = db.execute(
+                "SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at",
+                (now - days * DAY, now),
+            )
+            columns = tuple(field[0] for field in cursor.description)
+            cursor.row_factory = None
+            earlier.extend(dict(zip(columns, row, strict=True)) for row in cursor)
+            return earlier
 
 
 def compact(rows, now):
@@ -336,7 +351,10 @@ def compact(rows, now):
             at = prev["at"] + prev["cadence"]
             out[at] = marker(at, "unknown", "Monitoring gap")
         # Keep a representative reading for each network when a bucket spans a switch.
-        key = r["at"] if now - r["at"] < 3600 else (int(r["at"] // 900), r.get("network"))
+        # Preserve the exact time of a repair even if a worse interruption
+        # wins the same 15-minute bucket on the chart.
+        exact = now - r["at"] < 3600 or (r.get("event") or "").startswith("Repair · ")
+        key = r["at"] if exact else (int(r["at"] // 900), r.get("network"))
         if key not in out or priority.get(r["status"], 1) + bool(r["event"]) >= priority.get(
             out[key]["status"], 1
         ) + bool(out[key]["event"]):
