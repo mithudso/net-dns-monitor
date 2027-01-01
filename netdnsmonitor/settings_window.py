@@ -36,6 +36,8 @@ import os
 import shutil
 import time
 import traceback
+import weakref
+from functools import cache
 from typing import Callable, Optional
 
 import yaml
@@ -51,6 +53,7 @@ from netdnsmonitor.config import (
     validate_config,
 )
 from netdnsmonitor.service_monitor import _PRESETS as SERVICE_PRESETS
+from netdnsmonitor.settings_recovery import Draft, config_revision, previous_settings
 from netdnsmonitor.ui_catalog import CONTROL_TIPS, GROUP_TIPS, SETTING_TIPS
 
 # (key, label, kind). Grouped in display order. `kind` drives parsing, and a
@@ -88,6 +91,7 @@ GROUPS = [
             ("performance_baseline_loss", "Learn packet loss baseline", "bool"),
             ("performance_baseline_dns", "Learn DNS time baseline", "bool"),
             ("performance_baseline_throughput", "Learn throughput baseline", "bool"),
+            ("performance_baseline_apps", "Compare application response times", "bool"),
         ],
     ),
     (
@@ -465,7 +469,7 @@ def parse_field(kind: str, text: str, label: str = ""):
         if text.startswith("["):
             try:
                 values = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise ValueError(f"{name}: expected a JSON list of strings") from None
             if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
                 raise ValueError(f"{name}: expected a JSON list of strings")
@@ -764,14 +768,16 @@ GROUP_GAP = 24
 # past the width of the window.
 NOTICE_HEIGHT = 70
 SUMMARY_HEIGHT = 32
-CHROME_HEIGHT = 76 + NOTICE_HEIGHT + SUMMARY_HEIGHT
+FILTER_HEIGHT = 36
+CHROME_HEIGHT = 76 + NOTICE_HEIGHT + SUMMARY_HEIGHT + FILTER_HEIGHT
 SERVICE_HEIGHT = 80
 PRESET_HEIGHT = 38
-# Each shortcut edits only the two display controls, never consent or checks.
+# Existing shortcuts leave the console setting alone. Quiet startup is opt-in.
 DISPLAY_PRESETS = {
     "menu": ("Compact", False, False),
     "trend": ("Trend", True, False),
     "dashboard": ("Dashboard", True, True),
+    "quiet": ("Menu bar only", None, False),
 }
 
 
@@ -795,6 +801,27 @@ def _combine_services(saved: list[str], selected: list[str], custom: list[str]) 
 
 # The row of options that are not config keys (login item, credentials, ...).
 APP_ROW_HEIGHT = 40
+
+
+@cache
+def _document_class():
+    import AppKit
+
+    class NDMSettingsForm(AppKit.NSView):
+        # Keep a short list of search matches against the top of the scroll view.
+        def isFlipped(self):
+            return True
+
+        def controlTextDidChange_(self, notification):
+            if (owner := self.owner()) is not None:
+                owner._edited()
+
+        def controlTextDidEndEditing_(self, notification):
+            # Keep a row in place while the user edits it back to its saved value.
+            if (owner := self.owner()) is not None and owner.changed_only.state():
+                owner._filter(reset=False)
+
+    return NDMSettingsForm
 
 
 class SettingsWindow:
@@ -826,6 +853,15 @@ class SettingsWindow:
         self.display_buttons = {}
         self._saved_services = []
         self._saved = {}
+        self._path = config_path_display
+        self._revision = None
+        self._previous_preview = False
+        self._store_build = store_build
+        self._pending = set()
+        self._sections = {}
+        self._rows = {}
+        self._first_load = True
+        self._draft = None
         self._running = running_config
         self._on_restart = on_restart
         self.restart_button = None
@@ -845,7 +881,7 @@ class SettingsWindow:
         if "service_checks" not in self.hidden_keys:
             content_height += SERVICE_HEIGHT
         content_height += PRESET_HEIGHT
-        visible_height = min(500, content_height)
+        visible_height = min(500 - FILTER_HEIGHT, content_height)
         app_row = APP_ROW_HEIGHT if self.app_options else 0
 
         self.window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -871,7 +907,10 @@ class SettingsWindow:
         self.notice = _label(
             AppKit,
             AppKit.NSMakeRect(
-                16, visible_height + 62 + SUMMARY_HEIGHT, WINDOW_WIDTH - 32, NOTICE_HEIGHT
+                16,
+                visible_height + 62 + SUMMARY_HEIGHT + FILTER_HEIGHT,
+                WINDOW_WIDTH - 32,
+                NOTICE_HEIGHT,
             ),
             settings_notice(
                 config_path_display or DEFAULT_CONFIG_PATH_DISPLAY,
@@ -882,7 +921,7 @@ class SettingsWindow:
         self.notice.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin)
         outer.addSubview_(self.notice)
 
-        y = visible_height + 56
+        y = visible_height + 56 + FILTER_HEIGHT
         self.summary = _label(
             AppKit,
             AppKit.NSMakeRect(16, y, WINDOW_WIDTH - (212 if on_restart else 32), 22),
@@ -914,27 +953,35 @@ class SettingsWindow:
         scroll.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable)
         scroll.setHasVerticalScroller_(True)
         ui_style.style_pane(AppKit, scroll)
-        document = AppKit.NSView.alloc().initWithFrame_(
-            AppKit.NSMakeRect(0, 0, WINDOW_WIDTH - 52, content_height)
+        document = (
+            _document_class()
+            .alloc()
+            .initWithFrame_(AppKit.NSMakeRect(0, 0, WINDOW_WIDTH - 52, content_height))
         )
-
-        y = content_height - 10 - PRESET_HEIGHT
-        self._add_display_presets(AppKit, document, y)
+        document.owner = weakref.ref(self)
+        self.document = document
+        self._add_filters(AppKit, outer, visible_height + 56)
+        self._add_display_presets(AppKit, document, 10)
+        self.empty = _label(AppKit, AppKit.NSMakeRect(8, 14, WINDOW_WIDTH - 70, 24), "", 11)
+        document.addSubview_(self.empty)
+        # All controls stay alive while filtering, including incomplete edits.
+        y = 0
         for group, fields in visible_groups:
-            y -= GROUP_GAP
             heading = _label(AppKit, AppKit.NSMakeRect(8, y, LABEL_WIDTH, 18), group.upper(), 10.0)
             ui_style.tip(heading, GROUP_TIPS.get(group, group))
             document.addSubview_(heading)
+            headings = [heading]
+            self._sections[group] = (headings, [key for key, _, _ in fields])
             for x, title in (
                 (LABEL_WIDTH + 12, "SAVED / EDIT"),
                 (LABEL_WIDTH + FIELD_WIDTH + 22, "ACTIVE NOW"),
             ):
-                document.addSubview_(_label(AppKit, AppKit.NSMakeRect(x, y, 112, 18), title, 10.0))
+                heading = _label(AppKit, AppKit.NSMakeRect(x, y, 112, 18), title, 10.0)
+                document.addSubview_(heading)
+                headings.append(heading)
             for key, label, kind in fields:
                 if key == "service_checks":
-                    y -= SERVICE_HEIGHT
-                    self._add_services(AppKit, document, y, store_build)
-                y -= ROW_HEIGHT
+                    self._add_services(AppKit, document, 0, store_build)
                 suffix = "  (restart)" if key in NEEDS_RESTART else ""
                 row_label = _label(
                     AppKit,
@@ -946,10 +993,13 @@ class SettingsWindow:
                 document.addSubview_(row_label)
                 frame = AppKit.NSMakeRect(LABEL_WIDTH + 12, y, FIELD_WIDTH, 21)
                 if kind == "bool":
-                    field = AppKit.NSButton.checkboxWithTitle_target_action_("Enabled", None, None)
+                    field = AppKit.NSButton.checkboxWithTitle_target_action_(
+                        "Enabled", self._target, "invoke:"
+                    )
                     field.setFrame_(frame)
                 else:
                     field = AppKit.NSTextField.alloc().initWithFrame_(frame)
+                    field.setDelegate_(document)
                     field.setFont_(
                         AppKit.NSFont.monospacedSystemFontOfSize_weight_(
                             10.5, AppKit.NSFontWeightRegular
@@ -974,10 +1024,13 @@ class SettingsWindow:
                 active.setAccessibilityLabel_(f"{label} active now")
                 document.addSubview_(active)
                 self.active_labels[key] = active
+                self._rows[key] = (row_label, field, active)
 
+        self._kinds = {key: kind for key, _, kind in FIELDS if key in self.fields}
+        if self._path:
+            self._draft = Draft(self._path, self._kinds)
+        self._filter()
         scroll.setDocumentView_(document)
-        # An unflipped document opens showing its bottom; start at the first group.
-        document.scrollPoint_(AppKit.NSMakePoint(0, content_height))
         outer.addSubview_(scroll)
 
         for index, (title, action, key) in enumerate(
@@ -1008,20 +1061,184 @@ class SettingsWindow:
         self._add_app_options(AppKit, outer, visible_height + CHROME_HEIGHT)
         self.glass_kind = ui_style.apply_window_glass(AppKit, self.window)
 
+    def _add_filters(self, AppKit, outer, y):
+        self.search = AppKit.NSSearchField.alloc().initWithFrame_(AppKit.NSMakeRect(16, y, 312, 26))
+        self.search.setPlaceholderString_("Search settings")
+        self.search.setAccessibilityLabel_("Search settings")
+        self.search.setSendsSearchStringImmediately_(True)
+        self.changed_only = AppKit.NSButton.checkboxWithTitle_target_action_(
+            "Changed only", self._target, "invoke:"
+        )
+        self.changed_only.setFrame_(AppKit.NSMakeRect(342, y, 162, 26))
+        self.previous = AppKit.NSButton.alloc().initWithFrame_(AppKit.NSMakeRect(508, y, 176, 28))
+        self.previous.setTitle_("Preview previous")
+        self.previous.setEnabled_(bool(self._path))
+        ui_style.style_button(AppKit, self.previous)
+        for control, key, tip in (
+            (
+                self.search,
+                "settings_search",
+                "Find a name, setting key, group or service. Clear to show all.",
+            ),
+            (
+                self.changed_only,
+                "changes",
+                "Show unsaved edits and saved values that differ from the running app.",
+            ),
+            (
+                self.previous,
+                "previous",
+                "Review the latest backup without applying it. Redaction strings and hidden settings stay as they are.",
+            ),
+        ):
+            control.setIdentifier_(key)
+            control.setTarget_(self._target)
+            control.setAction_("invoke:")
+            control.setAutoresizingMask_(AppKit.NSViewMinYMargin)
+            ui_style.tip(control, tip)
+            outer.addSubview_(control)
+
+    def _editor_values(self) -> dict:
+        try:
+            return self.values()
+        except ValueError:
+            # A half-typed JSON list must remain findable and editable.
+            values = {key: f.stringValue() for key, f in self.fields.items()}
+            values["service_checks"] = None
+            return values
+
+    def _filter(self, *, reset: bool = True) -> None:
+        words = self.search.stringValue().casefold().split()
+        edits = self.changed_keys(self._editor_values()) if self._loaded else set()
+        changes = edits | self._pending
+        self.changed_only.setTitle_(f"Changed only ({len(changes)})")
+        only = self.changed_only.state()
+
+        def place(view, visible, top):
+            view.setHidden_(not visible)
+            if visible:
+                view.setFrameOrigin_((view.frame().origin.x, top))
+
+        show_presets = not only and all(
+            word in "display presets compact trend dashboard menu bar only quiet startup launch"
+            for word in words
+        )
+        place(self.preset_title, show_presets, 14)
+        for button in self.display_buttons.values():
+            place(button, show_presets, 10)
+        y = 10 + PRESET_HEIGHT * show_presets
+        for group, (headings, keys) in self._sections.items():
+            matches = set()
+            for key in keys:
+                if only and key not in changes:
+                    continue
+                terms = f"{group} {LABELS[key]} {key} {SETTING_TIPS[key]}".casefold()
+                if key == "service_checks":
+                    terms += (
+                        " " + " ".join(f"{k} {v[0]}" for k, v in SERVICE_PRESETS.items()).casefold()
+                    )
+                if all(word in terms for word in words):
+                    matches.add(key)
+            for heading in headings:
+                place(heading, matches, y)
+            if matches:
+                y += GROUP_GAP
+            for key in keys:
+                visible = key in matches
+                if key == "service_checks":
+                    place(self.service_guidance, visible, y)
+                    for button in self.service_buttons.values():
+                        place(button, visible, y + 54)
+                    if visible:
+                        y += SERVICE_HEIGHT
+                label, field, active = self._rows[key]
+                place(label, visible, y + 3)
+                place(field, visible, y)
+                place(active, visible, y + 3)
+                if visible:
+                    y += ROW_HEIGHT
+        self.empty.setHidden_(y > 10)
+        self.empty.setStringValue_("No matching settings." if words else "No changes to review.")
+        self.document.setFrameSize_((WINDOW_WIDTH - 52, max(52, y + 10)))
+        if reset:
+            self.document.scrollPoint_((0, 0))
+
+    def _edited(self, preset: str = "") -> None:
+        if not self._loaded:
+            return
+        values = self._editor_values()
+        edits = self.changed_keys(values)
+        self.changed_only.setTitle_(f"Changed only ({len(edits | self._pending)})")
+        if preset:
+            self.set_status(preset)
+        if self._draft is None:
+            return
+        if self._previous_preview:
+            # A partial backup could include a mode change without its matching
+            # network targets. The backup on disk remains the recovery source.
+            self.set_status(
+                "Backup preview is for this session only. Save to apply or Reload to discard."
+            )
+            return
+        typed = {}
+        for key in edits:
+            if values[key] is None:
+                continue
+            try:
+                typed[key] = parse_field(self._kinds[key], values[key])
+            except ValueError:
+                continue
+        try:
+            count = self._draft.write(self._saved, typed)
+        except (ValueError, OSError):
+            self.set_status("Could not save a private draft. Keep this window open until you save.")
+            return
+        if not preset:
+            self.set_status(
+                f"Unsaved edits · {count} recoverable on this Mac · {len(edits) - count} this session only. "
+                "Save to apply or Reload to discard."
+                if edits
+                else ""
+            )
+
+    def _preview(self, values: dict, source: str) -> None:
+        for key, value in values.items():
+            if key in self.fields and key != "sensitive_strings":
+                self._set_field(key, self._kinds[key], value)
+        self.search.setStringValue_("")
+        self.changed_only.setState_(1)
+        self._filter()
+        self.set_status(
+            f"{source} · Preview only. Review all changes. Save to apply or Reload to discard."
+        )
+
+    def _previous(self) -> None:
+        if self.has_edits():
+            self.set_status("Save or Reload your edits before previewing the previous settings.")
+            return
+        try:
+            config = previous_settings(self._path, self._store_build)
+        except FileNotFoundError:
+            self.set_status("No previous settings backup found.")
+        except (OSError, ValueError, yaml.YAMLError, RecursionError):
+            self.set_status("Cannot read or validate the latest backup. Nothing changed.")
+        else:
+            self._previous_preview = True
+            self._preview(config, "Previous settings except redaction strings")
+
     def _add_display_presets(self, AppKit, document, y):
         from netdnsmonitor.dashboard import _label
 
-        document.addSubview_(
-            _label(
-                AppKit,
-                AppKit.NSMakeRect(8, y + 2, 274, 20),
-                "Display presets · review before Save",
-                11,
-            )
+        self.preset_title = _label(
+            AppKit,
+            AppKit.NSMakeRect(8, y + 4, 126, 20),
+            "Display presets",
+            11,
         )
+        document.addSubview_(self.preset_title)
         for i, (key, (title, trend, dashboard)) in enumerate(DISPLAY_PRESETS.items()):
             button = AppKit.NSButton.alloc().initWithFrame_(
-                AppKit.NSMakeRect(288 + i * 118, y, 114, 28)
+                AppKit.NSMakeRect(140 + i * 122, y, 118 if key != "quiet" else 140, 28)
             )
             button.setTitle_(title)
             button.setTarget_(self._target)
@@ -1030,7 +1247,9 @@ class SettingsWindow:
             ui_style.style_button(AppKit, button)
             ui_style.tip(
                 button,
-                f"Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}. Reload cancels edits.",
+                "Keep windows closed at launch. Save to use this on the next launch."
+                if key == "quiet"
+                else f"Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}. Reload cancels edits.",
             )
             document.addSubview_(button)
             self.display_buttons[key] = button
@@ -1054,7 +1273,9 @@ class SettingsWindow:
         document.addSubview_(self.service_guidance)
         x = 8
         for key, (title, host) in SERVICE_PRESETS.items():
-            control = AppKit.NSButton.checkboxWithTitle_target_action_(title, None, None)
+            control = AppKit.NSButton.checkboxWithTitle_target_action_(
+                title, self._target, "invoke:"
+            )
             control.setIdentifier_(f"service_{key}")
             control.setFrame_(AppKit.NSMakeRect(x, y, 139 if key == "microsoft365" else 120, 22))
             control.setAccessibilityLabel_(f"Check {title} at {host}")
@@ -1116,14 +1337,30 @@ class SettingsWindow:
 
     def _handle(self, sender):
         action = str(sender.identifier() or "")
+        if action in ("settings_search", "changes"):
+            self._filter()
+            return
+        if action == "previous":
+            self._previous()
+            return
+        if action in LABELS or action.startswith("service_"):
+            self._edited()
+            if self.changed_only.state():
+                self._filter(reset=False)
+            return
         if action.startswith("display_"):
             title, trend, dashboard = DISPLAY_PRESETS[action.removeprefix("display_")]
-            for key, value in (("menu_sparkline", trend), ("open_dashboard_at_launch", dashboard)):
+            changes = {"open_dashboard_at_launch": dashboard}
+            if trend is None:
+                changes["auto_open_console"] = False
+                detail = "Windows stay closed at launch."
+            else:
+                changes["menu_sparkline"] = trend
+                detail = f"Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}."
+            for key, value in changes.items():
                 if key in self.fields:
                     self.fields[key].setState_(int(value))
-            self.set_status(
-                f"{title} preview. Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}. Save to apply or Reload to undo edits."
-            )
+            self._edited(f"{title} preview. {detail} Save to apply or Reload to undo edits.")
             return
         if action == "restart" and self._on_restart:
             try:
@@ -1144,6 +1381,11 @@ class SettingsWindow:
                 self.set_status(f"Failed -- {type(exc).__name__}")
             return
         if action == "save":
+            if self._path and config_revision(self._path) != self._revision:
+                self.set_status(
+                    "Not saved. Settings changed on disk. Review your edits before using Reload."
+                )
+                return
             try:
                 message = self.on_save(self.values())
             except ValueError as exc:
@@ -1177,6 +1419,11 @@ class SettingsWindow:
             self.set_status(
                 message if isinstance(message, str) and message else "Reloaded from disk."
             )
+        if action in ("save", "reload") and self._draft:
+            try:
+                self._draft.write(self._saved, {})
+            except (ValueError, OSError):
+                self.set_status("Settings updated. A previous draft may still be on disk.")
 
     def values(self) -> dict:
         """Combine visible presets and endpoints into the same validated config key."""
@@ -1188,24 +1435,29 @@ class SettingsWindow:
             values["service_checks"] = format_field("list", services)
         return values
 
+    def _set_field(self, key: str, kind: str, saved) -> None:
+        field = self.fields[key]
+        if key == "service_checks":
+            self._saved_services = list(saved or [])
+            selected = {s.lower() for s in self._saved_services}
+            for preset, button in self.service_buttons.items():
+                button.setState_(int(preset in selected))
+            saved = [s for s in self._saved_services if s.lower() not in SERVICE_PRESETS]
+        if kind == "bool":
+            field.setState_(int(bool(saved)))
+        else:
+            field.setStringValue_(format_field(kind, saved))
+
     def load(self, config: dict):
+        self._previous_preview = False
+        self._revision = config_revision(self._path) if self._path else None
         running = self._running if self._running is not None else config
         pending = set()
         for key, label, kind in FIELDS:
             field = self.fields.get(key)
             if field is None:
                 continue
-            saved = config.get(key)
-            if key == "service_checks":
-                self._saved_services = list(saved or [])
-                selected = {s.lower() for s in self._saved_services}
-                for preset, button in self.service_buttons.items():
-                    button.setState_(int(preset in selected))
-                saved = [s for s in self._saved_services if s.lower() not in SERVICE_PRESETS]
-            if kind == "bool":
-                field.setState_(int(bool(saved)))
-            else:
-                field.setStringValue_(format_field(kind, saved))
+            self._set_field(key, kind, config.get(key))
             active = running.get(key)
             value = format_field(kind, active) or "—"
             if key == "sensitive_strings":
@@ -1218,6 +1470,7 @@ class SettingsWindow:
             ui_style.tip(current, f"{label} · Active now · {value}")
         self._saved = dict(config)
         self._loaded = self.values()
+        self._pending = pending
         restart_count = len(pending & NEEDS_RESTART)
         reload_count = len(pending) - restart_count
         messages = []
@@ -1231,6 +1484,22 @@ class SettingsWindow:
         self.set_status("")
         if self.restart_button is not None:
             self.restart_button.setEnabled_(bool(restart_count))
+        self._filter(reset=False)
+        # Subsequent loads include explicit Save and Reload. Only restore
+        # into the unsaved form on the first open in a new process.
+        if self._first_load and self._draft:
+            self._first_load = False
+            try:
+                edits, skipped = self._draft.read(self._saved)
+            except (OSError, ValueError, RecursionError):
+                self.set_status("Could not read the local draft. Showing saved settings.")
+                return
+            if edits:
+                self._preview(edits, f"Recovered {len(edits)} edits")
+            if skipped:
+                self.set_status(
+                    f"Recovered {len(edits)} edits. Skipped {skipped} outdated or incompatible edits. Review before saving."
+                )
 
     def has_edits(self) -> bool:
         try:

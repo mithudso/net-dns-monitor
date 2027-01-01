@@ -402,6 +402,15 @@ class ReliabilityController:
         policy = getattr(app.state_machine, "policy", None)
         if action in ("history_refresh", "history_preview"):
             self._request_history(app, action == "history_preview")
+        elif action == "test_again":
+            valid = (
+                app._last_poll_at is not None
+                and not _stale(app)
+                and not app._tick_failures
+                and not getattr(app.state_machine, "monitor_error", None)
+            )
+            previous = app.state_machine.last_probe if valid else None
+            self.activity.start_retest(app, dict(previous or {}))
         elif action == "mark_stall":
             app.mark_stall()
         elif action == "what_happened":
@@ -622,10 +631,7 @@ class ReliabilityController:
                 if app.peer_network and not app.profiles.can_share():
                     app.peer_network.stop()
                     app.peer_network = None
-                self.activity.timeline.streaks.clear()
-                self.activity.generation += 1
-                self.activity.services = []
-                self.activity.service_note = ""
+                self.activity.invalidate_services()
                 app.schedule_poll()
             elif name == "finish":
                 self.first_run = False

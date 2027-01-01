@@ -532,6 +532,12 @@ Builds scrollable Overview, History and Diagnostics pages with Settings access. 
 - **Side effects:** AppKit `setApplicationIconImage_`, about 2 s per call; skipped when the tile would not change. `tests/conftest.py` stubs `set_dock_icon`.
 - **Tests:** `tests/conftest.py`, `tests/test_dock_icon.py`.
 
+### `netdnsmonitor/settings_recovery.py`
+
+Stores owner-only drafts of supported typed edits, checks the saved values
+before recovery and validates the latest configuration backup for preview.
+Used by the settings window. Covered by `tests/test_settings_recovery.py`.
+
 ### `netdnsmonitor/settings_window.py`
 
 `SettingsWindow` edits every configurable key. `collect`, `format_field` and `parse_field` convert values; `save_config` validates, backs up and writes `config.yaml`; `restart_note` lists keys that need a restart.
@@ -780,13 +786,21 @@ See the source module and the dedicated [fleet](FLEET.md), [remediation](REMEDIA
 
 ### `netdnsmonitor/activity.py`
 
-Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots.
+Coordinates the five-minute recap, sleep boundaries, scheduled service jobs,
+manual retests, committed incident selection and local chart snapshots.
 
 Used by reliability. Entry points include `Activity`. Covered by `tests/test_connection_review.py`.
 
+### `netdnsmonitor/application_health.py`
+
+Reads bounded endpoint timing references per network and outcome. Formats
+the application status, sustained warnings and before-and-after retests.
+Used by activity. Covered by `tests/test_application_health.py`.
+
 ### `netdnsmonitor/activity_chart.py`
 
-Renders the native activity calendar, time zoom, event markers and selectable measurement overlays.
+Renders the native activity calendar and zoomable synchronized chart. A shared
+cursor aligns network readings, application failures and repair attempts.
 
 Used by overview. Entry points include `Reading`. Covered by `tests/test_activity_chart.py`.
 
@@ -854,7 +868,9 @@ Used by activity. Entry points include `weekly_report`, `warning_summary`, `wifi
 
 ### `netdnsmonitor/incident_replay.py`
 
-Reads individual interruptions and saves bounded capture windows in the local measurement database. Builds a redacted single-incident report with fixed labels.
+Reads individual interruptions, paired application failures and bounded
+capture windows in the local measurement database. Builds a redacted
+single-incident report with fixed labels.
 
 Used by activity and reliability. Entry points include `retain` and `read`. Covered by `tests/test_incident_timeline.py`.
 

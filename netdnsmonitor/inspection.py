@@ -170,7 +170,7 @@ def add_guidance(app, data):
         and (key or app.capabilities.is_app_store)
         and activity.service_key == key
         and 0 <= now - activity.service_at <= max(60, 2 * app.config["poll_interval_seconds"])
-        and profile.can_check_services()
+        and (data["service_current"] if "service_current" in data else profile.can_check_services())
     ):
         services = activity.services
     stale = data.get("confidence") in {"Current state unknown", "Unknown"}

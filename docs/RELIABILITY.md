@@ -32,6 +32,21 @@ three distinct timed replies. On an unidentified path one fresh reading
 can give a low-confidence estimate. Scores cannot measure throughput or
 predict an application's performance during a real call.
 
+**Applications** summarizes the most recent scheduled checks. A fresh
+Teams or Zoom endpoint failure replaces the **Video calls** score with the
+affected name. **Remote work** also reflects the Microsoft 365, OpenAI API
+and Claude API presets. The path score remains in **Show estimates**.
+Custom endpoints appear separately. A failed endpoint check alone cannot
+establish that everyone using the service is affected.
+
+**Test again** compares the previous internet and DNS readings with a
+fresh test. It retries failing or unusually slow endpoints. When none
+stand out it tests all permitted configured endpoints. The same network
+trust and VPN checks apply. The result stays visible for five minutes.
+Manual readings appear as diagnostics in history. They cannot initiate
+repairs, change an alert streak or confirm recovery. A missing observation
+means the result is unknown.
+
 **What's wrong?** displays a likely cause with confidence. **Show reasoning**
 lists supporting evidence and limits. **What should I do?** gives a next
 step. **What changed?** includes the recent recap, comparisons and a link
@@ -121,8 +136,19 @@ across four comparable readings. Two successive fresh warnings for the
 same metric trigger a notification. This is an early warning, with no
 guarantee of an outage. Increase `performance_sensitivity` to warn sooner
 or decrease it for fewer warnings. The default is 1.0 and the range is
-0.5–2.0. The four baseline switches control comparison and learning for
-RTT, loss, DNS and throughput. They leave the available readings visible.
+0.5–2.0. Separate switches control RTT, loss, DNS, throughput and application
+comparisons. They leave the available readings visible.
+
+**Compare application response times** uses regular checks already
+recorded on this network. Enable performance monitoring and select at
+least one application. The monitor compares the same endpoint and outcome,
+so a redirect has its own usual time. It needs 20 comparable earlier timings
+and uses up to 120 from the past week, within the latest 1,536 regular
+service readings on the network. References refresh with history every
+ten minutes. The two most recent readings are held out. At default sensitivity,
+two consecutive checks must exceed the median by at least 100 ms, 75%
+of that median and three median absolute deviations to show a warning.
+The monitor skips these comparisons on unidentified networks.
 The [privacy policy](PRIVACY_POLICY.md) describes data retention and
 the destinations of optional probes.
 
@@ -213,7 +239,8 @@ and one minute after the marker. The app keeps up to 100 completed or stopped
 windows for up to 30 days, even after high-volume measurements roll off.
 An interruption follows the recorded failure through the next successful
 check or break in evidence. The picker lists up to 100 interruptions and
-100 marked windows. A replay includes up to 8,192 timeline events.
+100 marked windows, plus up to 100 application incidents. A replay includes
+up to 8,192 timeline events.
 A network change ends the previous observation with recovery unconfirmed.
 Unidentified readings cannot establish a common path, duration or recovery.
 
@@ -229,7 +256,10 @@ recent heartbeats, completed address and DNS checks, available Wi-Fi
 measurements, peer evidence and selected services. It leaves diagnosis
 and repair to the regular monitor. A short problem can fall between checks.
 Select a calendar day in History and zoom to an hour or ten minutes.
-Move the slider to see changes around a reading in **Timeline**. Choose
+Click or drag the chart, or move the slider, to inspect the same moment
+across latency, loss, DNS, Wi-Fi, application failures, repair attempts
+and connection status. **Show on timeline** zooms to a selected incident.
+Choose
 **Latest** to follow new events. Service failures show the stage and the
 first successful response after a failure. A response only tells you that
 the endpoint answered at that time. The view loads up to 8,192 recent
@@ -291,11 +321,31 @@ labels. Optional application alerts start off. Two consecutive
 failed regular checks trigger a notice and the next regular success
 reports recovery. Gaps or unavailable results reset the streak.
 
+The same two failures create an application incident even with alerts
+off. **View incident** opens the first active service incident after it
+has been saved. **Incidents and reports** lists the others. Each replay
+shows the failed stages and concurrent internet checks. Select **Preview**
+to review a summary with numbered services before exporting. Only a
+subsequent scheduled pass in the same continuous sequence confirms
+recovery. Application failures alone add no provider downtime.
+Grouping requires an identified connection, which the App Store edition
+does not provide. Its individual service readings remain available.
+
 ### Settings and restart
 
 Check preset services or enter custom endpoints. **Compact**, **Trend**
-and **Dashboard** adjust the menu trend and startup view. Review your
-draft against active values before saving. Alert and weekly report
+and **Dashboard** adjust the menu trend and startup view. **Menu bar only**
+leaves both the dashboard and console closed at the next launch. It preserves
+the current trend preference. Open either available window from the menu.
+
+Search by name, group or key. **Changed only** includes unsaved edits and
+saved values waiting for reload or restart. Reopening Settings after a
+relaunch offers a local draft of compatible switches, numbers, recovery
+mode and preset-only service lists. Text fields and custom endpoints stay
+in the current session. **Preview previous** displays the latest
+backup, leaving redaction strings and hidden settings unchanged. A
+damaged newest backup blocks the preview. **Save** applies the reviewed
+edits. **Reload** discards the draft and reads the saved values. Alert and weekly report
 changes take effect on reload. For changes requiring a restart, follow
 the installation-specific guidance. A confirmed restart is available
 only with a matching supervised installation and saved settings.

@@ -39,6 +39,7 @@ SETTING_TIPS = {
     "performance_baseline_loss": "Compare packet loss with recent samples for this network.",
     "performance_baseline_dns": "Compare DNS time with recent samples for this network.",
     "performance_baseline_throughput": "Compare throughput with recent samples for this network.",
+    "performance_baseline_apps": "Compare regular response times for services you enabled on this identified network. This adds no checks.",
     "deferred_analysis": "Hold up to eight redacted requests in memory for up to a day and retry once online. Permission is checked again.",
     "local_ai_model": "Optional installed model name for offline Insights on this Mac. Uses only loopback and a sanitized summary.",
     "automatic_updates": "Check daily and stage a verified update for installation at quit. Direct bundles only.",

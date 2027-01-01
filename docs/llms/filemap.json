@@ -704,6 +704,14 @@
     "provenance": "[src: \"netdnsmonitor/app.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/application_health.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/application_health.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/capture.py",
     "role": "source",
     "importance": "high",
@@ -1366,6 +1374,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/service_order.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/settings_recovery.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/settings_recovery.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/settings_window.py",
@@ -2168,6 +2184,14 @@
     "provenance": "[src: \"tests/test_app_status_wiring.py\"#L1]"
   },
   {
+    "path": "tests/test_application_health.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_application_health.py\"#L1]"
+  },
+  {
     "path": "tests/test_appstore_build.py",
     "role": "test",
     "importance": "ordinary",
@@ -2270,6 +2294,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_dashboard.py\"#L1]"
+  },
+  {
+    "path": "tests/test_diagnostic_refresh.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_diagnostic_refresh.py\"#L1]"
   },
   {
     "path": "tests/test_direct_release.py",
@@ -2832,6 +2864,22 @@
     "provenance": "[src: \"tests/test_service_order.py\"#L1]"
   },
   {
+    "path": "tests/test_service_replay.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_service_replay.py\"#L1]"
+  },
+  {
+    "path": "tests/test_settings_recovery.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_settings_recovery.py\"#L1]"
+  },
+  {
     "path": "tests/test_settings_window.py",
     "role": "test",
     "importance": "ordinary",
@@ -2870,6 +2918,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_status.py\"#L1]"
+  },
+  {
+    "path": "tests/test_synchronized_timeline.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_synchronized_timeline.py\"#L1]"
   },
   {
     "path": "tests/test_system_log.py",

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 
-from netdnsmonitor import incident_replay, replay
+from netdnsmonitor import application_health, incident_replay, replay
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
 from netdnsmonitor.repair_history import describe_repairs, repair_label
@@ -25,14 +26,15 @@ def _can_sample(app):
     return bool(profile and profile.can_check_services())
 
 
-def assess_services(monitor, items, network, store, probe, *, diagnostic=False):
+def assess_services(monitor, items, network, store, probe, *, diagnostic=False, selected=None):
     context = {}
     if not store:
         from netdnsmonitor.performance_probe import local_context
 
         context = local_context()
     flags = {key: context.get(key) for key in ("vpn_connected", "tunnel_default")}
-    rows = monitor.sample(items, network_id=network, diagnostic=diagnostic, **flags)
+    subset = {"selected": selected} if selected is not None else {}
+    rows = monitor.sample(items, network_id=network, diagnostic=diagnostic, **flags, **subset)
     return rows, vpn_guidance(probe, rows, **flags)
 
 
@@ -87,9 +89,16 @@ class Activity:
         self.scores = {}
         self.forecast = self.recap = self.comparisons = self.service_note = ""
         self.service_monitor = ServiceMonitor()
+        self._service_slot = threading.Lock()
         self.services = []
         self.service_at = 0
         self.service_key = None
+        self.references = {}
+        self.comparisons_by_app = {}
+        self.slow = {}
+        self.retest = None
+        self.failure_starts = {}
+        self._saved_failures = {}
         self.generation = 0
         self.notified = {}
         self.awake = True
@@ -98,6 +107,22 @@ class Activity:
         self.latest_action = ""
         self.action_network = None
         self._chart = []
+        self._event_revision = -1
+        self._event_snapshot = []
+
+    def invalidate_services(self):
+        self.generation += 1
+        self.timeline.streaks.clear()
+        self.services = []
+        self.service_key = None
+        self.service_at = self.reload_at = 0
+        self.service_note = ""
+        self.references = {}
+        self.comparisons_by_app = {}
+        self.slow = {}
+        self.retest = None
+        self.failure_starts.clear()
+        self._saved_failures.clear()
 
     def power_events(self, app):
         """Use wall time for dates, explicit power notifications for sleep."""
@@ -120,14 +145,12 @@ class Activity:
             )
 
     def power(self, app, wake, now):
-        self.timeline.streaks.clear()
+        self.invalidate_services()
         self.awake = wake
         app.state_machine.interrupt_observations()
         self.latest_action = ""
         app.fault_verdict = None
         app._confirm_ping = False
-        self.generation += 1
-        self.services = []
         self.forecast = self.service_note = self.recap = ""
         self.add(app, obs.marker(now, "unknown" if wake else "sleep", "Wake" if wake else "Asleep"))
         if wake:
@@ -170,6 +193,15 @@ class Activity:
         if network and getattr(profile, "profile", None):
             known[network] = profile.profile.get("label") or known.get(network, "")
         enabled = app.config.get("weekly_reports", True)
+        generation = self.generation
+        tokens = ()
+        if (
+            reload
+            and network
+            and app.config.get("performance_enabled")
+            and app.config.get("performance_baseline_apps", True)
+        ):
+            tokens = tuple(timeline.service_ids(app.config.get("service_checks", [])))
         closing = [e for e in events if e.result in ("Capture complete", "Capture stopped")]
         beats = list(app.history.samples)[-360:] if closing else []
 
@@ -182,9 +214,9 @@ class Activity:
                 return None
             from netdnsmonitor import network_health as health
 
-            retained = self.log.read(now, 60)
-            labels = timeline.names(retained, known)
-            rows = [r for r in retained if now - r["at"] <= 30 * obs.DAY]
+            # Only network labels need the older comparison period.
+            labels = timeline.names(self.log.network_keys(now), known)
+            rows = self.log.read(now, 30)
             week = ""
             if enabled and rows:
                 week = health.weekly_report(rows, now, labels=labels)
@@ -202,21 +234,29 @@ class Activity:
                 advice,
                 warnings,
                 describe_repairs(rows, now, labels),
+                generation,
+                application_health.references(self.log, now, network, tokens),
             )
 
-        if app.reliability._start("record", write, bool(events)):
+        # Keep the button hidden until the worker commits the exact failure
+        # pair. An earlier pending batch may still be writing the first one.
+        confirmed = {
+            e.service: self.failure_starts[e.service]
+            for e in events
+            if e.prior_failures == 1
+            and timeline.failed_service_result(e.result)
+            and e.service in self.failure_starts
+            and e.at > self.failure_starts[e.service]
+        }
+        if app.reliability._start("record", write, (bool(events), confirmed)):
             self.waiting.clear()
             self.timeline.waiting.clear()
             if reload:
                 self.reload_at = now + 600
 
     def settings_changed(self, app):
-        self.generation += 1
-        self.timeline.streaks.clear()
+        self.invalidate_services()
         self.recap = self.forecast = self.service_note = ""
-        self.services = []
-        self.service_key = None
-        self.service_at = self.reload_at = 0
         self.service_revision += 1
         self.aliases = timeline.service_ids(app.config.get("service_checks", []))
         self.service_stats = {}
@@ -269,8 +309,13 @@ class Activity:
     def complete(self, app, name, result, meta, error):
         if name == "power":
             self.power(app, result, meta)
+        elif name == "retest":
+            self._finish_retest(app, result, meta, error)
         elif name == "record":
+            has_events, confirmed = meta
             if error:
+                self.failure_starts.clear()
+                self._saved_failures.clear()
                 app.reliability.message = (
                     "Local monitoring history unavailable. Coverage may be incomplete."
                 )
@@ -287,13 +332,23 @@ class Activity:
                     advice,
                     warnings,
                     self.repairs,
+                    generation,
+                    references,
                 ) = result
+                if (generation, scope) == (self.generation, _identity(app)):
+                    self.references = references
                 self.insights = {scope: (advice, warnings)}
                 self.timeline.restore(saved)
                 self._refresh_chart(time.time())
+            if not error:
+                self._saved_failures.update(
+                    (key, start)
+                    for key, start in confirmed.items()
+                    if self.failure_starts.get(key) == start
+                )
             self.flush(app)
             if (
-                meta
+                has_events
                 and not error
                 and getattr(getattr(app, "_dashboard", None), "current_page", None) == "history"
             ):
@@ -318,23 +373,44 @@ class Activity:
             extra = len(meta) > 3 and meta[3]
             if error and not extra:
                 self.timeline.streaks.clear()
-            self.services, self.service_note = (
-                ([], "Service checks unavailable.") if error else result
-            )
-            self.service_at = time.time()
-            self.service_key = meta[1]
+            rows, note = ([], "Service checks unavailable.") if error else result
+            at = time.time()
             aliases = timeline.service_ids(app.config.get("service_checks", []))
             if aliases != self.aliases:
                 self.timeline.streaks.clear()
-            self.aliases = aliases
+            cadence = app.config["poll_interval_seconds"]
+            if not extra:
+                prior = (
+                    self.services
+                    if self.service_key == meta[1]
+                    and aliases == self.aliases
+                    and 0 < at - self.service_at <= 1.6 * cadence
+                    else []
+                )
+                self.comparisons_by_app, self.slow = application_health.compare(
+                    self.references,
+                    aliases,
+                    rows,
+                    prior,
+                    app.config.get("performance_sensitivity", 1),
+                )
+                self.aliases = aliases
+                self.services, self.service_note = rows, note
+                self.service_at, self.service_key = at, meta[1]
             notices = self.timeline.samples(
-                self.service_at,
+                at,
                 meta[1],
                 aliases,
-                self.services,
-                app.config["poll_interval_seconds"],
+                rows,
+                cadence,
                 extra=extra,
             )
+            if not extra:
+                self.failure_starts = {
+                    token: at if streak[0] == 1 else self.failure_starts.get(token, at)
+                    for token, streak in self.timeline.streaks.items()
+                    if streak[0] and streak[1] == at
+                }
             self.flush(app)
             if app.config.get("service_alerts") and notices:
                 app._notify("Application health", " ".join(notices))
@@ -395,11 +471,7 @@ class Activity:
         if self.recent and self.recent[-1].get("network") != network:
             if self.recent[-1]["status"] in obs.OBSERVED:
                 row["event"] = row["event"] or "Network changed"
-            self.services = []
-            self.service_note = ""
-            self.timeline.streaks.clear()
-            self.reload_at = 0
-            self.generation += 1
+            self.invalidate_services()
             self.notified.clear()
             self.recap = ""
         if metrics.get("roamed"):
@@ -418,45 +490,126 @@ class Activity:
         network = _identity(app)
         items = list(cfg.get("service_checks", []))
         if items and _can_sample(app):
-            generation = self.generation
+            context = (self.generation, network, tuple(items))
 
             def sample():
-                if (
-                    generation != self.generation
-                    or network != _identity(app)
-                    or items != app.config.get("service_checks")
-                    or not _can_sample(app)
-                ):
-                    return [], "Checks paused on this network."
-                return assess_services(
-                    self.service_monitor,
-                    items,
-                    network,
-                    app.capabilities.is_app_store,
-                    probe,
-                    diagnostic=extra,
-                )
+                return self._measure(app, context, probe, extra)
 
-            app.reliability._start("services", sample, (generation, network, tuple(items), extra))
+            app.reliability._start("services", sample, (*context, extra))
         else:
             self.services = []
+            self.timeline.streaks.clear()
             self.service_note = (
                 "Trust this network before checking configured services." if items else ""
             )
+
+    def _measure(self, app, context, probe, diagnostic, selected=None):
+        # Two worker slots (manual and automatic), never block AppKit.
+        # A collision at the monitor's nonblocking lock would otherwise
+        # erase a regular failure streak with a spurious missing reading.
+        with self._service_slot:
+            if not self._current_retest(app, context) or not _can_sample(app):
+                return [], "Checks paused on this network."
+            return assess_services(
+                self.service_monitor,
+                list(context[2]),
+                context[1],
+                app.capabilities.is_app_store,
+                probe,
+                diagnostic=diagnostic,
+                selected=selected,
+            )
+
+    def start_retest(self, app, before: dict) -> None:
+        """Take a diagnostic snapshot without submitting a regular poll."""
+        if not self.awake or "retest" in app.reliability.running:
+            return
+        network = _identity(app)
+        generation = self.generation
+        items = tuple(app.config.get("service_checks", ()))
+        allowed = bool(items and _can_sample(app))
+        aliases = timeline.service_ids(list(items)) if allowed else {}
+        previous = {}
+        if (
+            self.service_key == network
+            and 0
+            <= time.time() - self.service_at
+            <= max(60, 2 * app.config["poll_interval_seconds"])
+            and aliases == self.aliases
+        ):
+            previous = dict(zip(aliases, self.services, strict=False))
+        affected = {
+            token for token, row in previous.items() if row.get("ok") is False or token in self.slow
+        }
+        selected = tuple(
+            item
+            for token, item in zip(aliases, items, strict=False)
+            if not affected or token in affected
+        )
+        targets = {k: v for k, v in aliases.items() if not affected or k in affected}
+        context = (generation, network, items)
+
+        def run():
+            probe = app.setup_probe()
+            rows = []
+            if targets:
+                rows, _ = self._measure(app, context, probe, True, selected)
+            return probe, rows
+
+        self.retest = None
+        app.reliability._start("retest", run, (context, before, targets, previous))
+
+    def _current_retest(self, app, context):
+        return self.awake and context == (
+            self.generation,
+            _identity(app),
+            tuple(app.config.get("service_checks", ())),
+        )
+
+    def _finish_retest(self, app, result, meta, error):
+        context, before, targets, previous = meta
+        if not self._current_retest(app, context) or (targets and not _can_sample(app)):
+            return
+        at = time.time()
+        network = context[1]
+        if error:
+            text = "Test unavailable. No change confirmed."
+        else:
+            probe, rows = result
+            text = application_health.retest_result(
+                before, probe, targets, previous, rows, self.references
+            )
+            if context[2] and not targets:
+                text += "\nApplication checks paused on this network."
+            if not network:
+                text += "\nNetwork unidentified. The connection may have changed."
+            if rows:
+                self.timeline.samples(
+                    at, network, targets, rows, app.config["poll_interval_seconds"], extra=True
+                )
+                self.flush(app)
+        self.retest = (network, at, text)
 
     def service_status(self, app):
         if not app.config.get("service_checks"):
             return "Off", "Choose optional application checks in Settings."
         if not _can_sample(app):
             return "Paused", "Service checks paused on this network."
-        if self.service_key != _identity(app) or time.time() - self.service_at > max(
-            60, 2 * app.config["poll_interval_seconds"]
+        if (
+            not self.awake
+            or self.service_key != _identity(app)
+            or not 0
+            <= time.time() - self.service_at
+            <= max(60, 2 * app.config["poll_interval_seconds"])
         ):
             return "Pending", "Waiting for service readings."
         label = timeline.service_summary(self.services)
-        return label, "\n".join(
-            filter(None, [self.service_note, *(r["summary"] for r in self.services)])
-        )
+        lines = [self.service_note]
+        for token, row in zip(self.aliases, self.services, strict=False):
+            lines.append(row["summary"])
+            if token in self.comparisons_by_app:
+                lines.append("Usual response · " + self.comparisons_by_app[token])
+        return label, "\n".join(filter(None, lines))
 
     def explain(self, app, *, marker=None, navigate=True):
         now = time.time()
@@ -524,6 +677,45 @@ class Activity:
                     "choose_resilient",
                 ]
         application, services = self.service_status(app)
+        data["app_health"] = ""
+        data["affected"] = {}
+        data["current_incident"] = None
+        data["retest"] = ""
+        data["retesting"] = "retest" in app.reliability.running
+        data["service_current"] = application not in ("Off", "Pending", "Paused", "Unavailable")
+        if self.awake:
+            actions.append("test_again")
+        if data["retesting"]:
+            data["retest"] = "Testing the connection and permitted applications…"
+        elif self.retest:
+            network, at, text = self.retest
+            if network == _identity(app) and 0 <= time.time() - at <= 300:
+                stamp = time.strftime("%X", time.localtime(at))
+                data["retest"] = f"Diagnostic test at {stamp} · Previous → Retest\n{text}"
+        if data["service_current"]:
+            data["app_health"], data["affected"] = application_health.describe(
+                self.aliases, self.services, self.slow, self.timeline.streaks
+            )
+            for token, start in self.failure_starts.items():
+                if self._saved_failures.get(token) == start and token in self.aliases:
+                    data["current_incident"] = (
+                        (start, token),
+                        self.aliases[token],
+                        self.service_key,
+                    )
+                    actions.append("view_incident")
+                    break
+            if data["next_step"].startswith("No action needed."):
+                if any(row.get("ok") is False for row in self.services):
+                    data["next_step"] = (
+                        "Choose Test again to recheck the affected services. Compare with another device before changing network settings."
+                    )
+                elif self.slow:
+                    data["next_step"] = (
+                        "Test again to compare application response times with the last check."
+                    )
+        elif application != "Off":
+            data["app_health"] = f"Applications · {application}"
         metrics = app.reliability.performance.get("metrics", {})
         signal = metrics.get("rssi_dbm")
         link = f"{signal:g} dBm" if signal is not None else "No radio reading"
@@ -535,12 +727,15 @@ class Activity:
         status = getattr(app, "_capture", None)
         capture = status.status() if status else ""
         aliases = timeline.service_ids(app.config.get("service_checks", []))
+        if self.timeline.revision != self._event_revision:
+            self._event_snapshot = list(self.timeline.recent)
+            self._event_revision = self.timeline.revision
         data.update(
             review_data=dict(
                 labels=self.labels,
                 repairs=self.repairs,
                 current=_identity(app),
-                events=list(self.timeline.recent),
+                events=self._event_snapshot,
                 revision=(self.revision, self.timeline.revision, self.service_revision),
                 aliases=aliases,
                 stats=self.service_stats,

@@ -926,3 +926,30 @@ back up the 1.3 app and private data before migration, verify the active
 Premium process and record delivery in the project tracker. Restoring 1.3
 requires its database backup. Public distribution and App Store submission
 are separate from this implementation.
+
+## v48 - 2027-01-01 - Application health and troubleshooting
+
+Delta: 1
+
+Implemented all eight recommendations for 1.5. Overview separates network
+estimates from service checks. Test again uses the existing read-only targets.
+Two consecutive regular failures on an identified connection open a service
+incident with single-incident review and export. Manual readings cannot change
+a failure streak or confirm recovery. The timeline aligns four traces with
+application failures, repairs and connection events. Settings adds search,
+Changed only, recovery of supported edits, previous backup preview and Menu
+bar only. Application baselines compare matching outcomes on one network.
+
+The 172,800-poll synthetic archive refresh kept 2,997 chart readings and
+one network label. Peak RSS fell from 165.4 to 98.9 MiB and CPU time from
+0.567 to 0.365 seconds in paired local runs. These figures describe the
+archive workload only. Diagnostics reuse log counts between revisions.
+
+Verified 3,762 application tests, 70 DevSearch tests and 10 storefront tests.
+The optional launchd_supervisor parity comparison skipped. Ruff, formatting,
+documentation and ad hoc local packaging passed for Free and Premium build 7
+and sandbox build 8. No on-device configuration migration or public submission.
+The running 1.4 session has pending user edits and was left intact.
+
+Delivery checkpoint: confirm the PR checks and merged tree on the default
+branch, then close the project task with the merge and verification receipt.

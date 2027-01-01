@@ -1,7 +1,7 @@
 # net-dns-monitor — dated history retrieval map
-> Source: repository worktree · remote URL omitted @ e454791 dirty
+> Source: repository worktree · remote URL omitted @ 4ec0756 dirty
 <!-- Generated 2027-01-01 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 369 enumerated / 0 deep-read / 369 shallow · partial: census only; no deep cards or executable inventory
+> Census: 376 enumerated / 0 deep-read / 376 shallow · partial: census only; no deep cards or executable inventory
 
 Prompts and work records are versioned in the repository journals. [src: prompts.md#L1] [src: memory.md#L1]
 Release and review history must be read by date. [src: docs/APP_STORE_CHECKLIST.md#L1] [src: docs/APP_STORE_REVIEW_RESPONSE.md#L1]

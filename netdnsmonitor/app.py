@@ -2945,7 +2945,14 @@ class NetDnsMonitorApp(rumps.App):
         values, so the running config matches what the running objects were
         built from.
         """
-        observed = ("service_checks", "service_alerts", "weekly_reports", "performance_enabled")
+        observed = (
+            "service_checks",
+            "service_alerts",
+            "weekly_reports",
+            "performance_enabled",
+            "performance_baseline_apps",
+            "performance_sensitivity",
+        )
         changed = any(key in fresh and fresh[key] != self.config.get(key) for key in observed)
         self.config.update({k: v for k, v in fresh.items() if k not in NEEDS_RESTART})
         if changed:
@@ -3003,6 +3010,12 @@ class NetDnsMonitorApp(rumps.App):
             self.reliability.refresh(self, force)
         if page in ("overview", "history") and not force and self.config.get("low_power_mode"):
             return
+        # Stats age every second, while the log changes only on new entries
+        # or a clear. Avoid copying and scanning the entire buffer per tick.
+        log_key = (self.log_buffer, self.log_buffer.revision)
+        if log_key != getattr(self, "_log_totals_key", None):
+            self._log_totals = len(self.log_buffer.entries()), self.log_buffer.error_count()
+            self._log_totals_key = log_key
         flap_gate = self.state_machine.flap_gate
         episode = self.forensic.episode
         text = render_dashboard_text(
@@ -3019,8 +3032,8 @@ class NetDnsMonitorApp(rumps.App):
                 peers=self.peer_registry.buckets() if self.profiles.can_share() else None,
                 fault_verdict=self.fault_verdict,
                 dns_domains=anchor_domains(self.config),
-                log_entries=len(self.log_buffer.entries()),
-                log_errors=self.log_buffer.error_count(),
+                log_entries=self._log_totals[0],
+                log_errors=self._log_totals[1],
                 new_log_errors=self.new_log_errors,
                 log_error=self.log_error,
                 permissions=self._permission_rows(),

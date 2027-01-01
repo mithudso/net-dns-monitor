@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ e454791 dirty
+> Source: repository worktree · remote URL omitted @ 4ec0756 dirty
 <!-- Generated 2027-01-01 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 369 enumerated / 0 deep-read / 369 shallow · partial: census only; no deep cards or executable inventory
+> Census: 376 enumerated / 0 deep-read / 376 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -91,6 +91,7 @@
 - "netdnsmonitor/alert.py" | source | normal | shallow. [src: "netdnsmonitor/alert.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/anthropic_escalator.py" | source | high | shallow. [src: "netdnsmonitor/anthropic_escalator.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/app.py" | source | critical | shallow. [src: "netdnsmonitor/app.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/application_health.py" | source | ordinary | shallow. [src: "netdnsmonitor/application_health.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/capture.py" | source | high | shallow. [src: "netdnsmonitor/capture.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/classifier.py" | source | high | shallow. [src: "netdnsmonitor/classifier.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/cli.py" | source | critical | shallow. [src: "netdnsmonitor/cli.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -174,6 +175,7 @@
 - "netdnsmonitor/router_window.py" | source | normal | shallow. [src: "netdnsmonitor/router_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/service_monitor.py" | source | high | shallow. [src: "netdnsmonitor/service_monitor.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/service_order.py" | source | high | shallow. [src: "netdnsmonitor/service_order.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/settings_recovery.py" | source | ordinary | shallow. [src: "netdnsmonitor/settings_recovery.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/settings_window.py" | source | normal | shallow. [src: "netdnsmonitor/settings_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/stall_log.py" | source | normal | shallow. [src: "netdnsmonitor/stall_log.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/state_machine.py" | source | high | shallow. [src: "netdnsmonitor/state_machine.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -274,6 +276,7 @@
 - "tests/test_app_router_wiring.py" | test | ordinary | shallow. [src: "tests/test_app_router_wiring.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_app_settings_wiring.py" | test | ordinary | shallow. [src: "tests/test_app_settings_wiring.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_app_status_wiring.py" | test | ordinary | shallow. [src: "tests/test_app_status_wiring.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_application_health.py" | test | ordinary | shallow. [src: "tests/test_application_health.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_appstore_build.py" | test | ordinary | shallow. [src: "tests/test_appstore_build.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_appstore_screenshots.py" | test | ordinary | shallow. [src: "tests/test_appstore_screenshots.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_capture.py" | test | ordinary | shallow. [src: "tests/test_capture.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -287,6 +290,7 @@
 - "tests/test_console_window.py" | test | ordinary | shallow. [src: "tests/test_console_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_credentials.py" | test | ordinary | shallow. [src: "tests/test_credentials.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_dashboard.py" | test | ordinary | shallow. [src: "tests/test_dashboard.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_diagnostic_refresh.py" | test | ordinary | shallow. [src: "tests/test_diagnostic_refresh.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_direct_release.py" | test | ordinary | shallow. [src: "tests/test_direct_release.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_distribution.py" | test | ordinary | shallow. [src: "tests/test_distribution.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_dns_query.py" | test | ordinary | shallow. [src: "tests/test_dns_query.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -357,11 +361,14 @@
 - "tests/test_service_history.py" | test | ordinary | shallow. [src: "tests/test_service_history.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_service_monitor.py" | test | ordinary | shallow. [src: "tests/test_service_monitor.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_service_order.py" | test | ordinary | shallow. [src: "tests/test_service_order.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_service_replay.py" | test | ordinary | shallow. [src: "tests/test_service_replay.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_settings_recovery.py" | test | ordinary | shallow. [src: "tests/test_settings_recovery.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_settings_window.py" | test | ordinary | shallow. [src: "tests/test_settings_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_shell_scripts.py" | test | ordinary | shallow. [src: "tests/test_shell_scripts.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_stall_log.py" | test | ordinary | shallow. [src: "tests/test_stall_log.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_state_machine.py" | test | ordinary | shallow. [src: "tests/test_state_machine.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_status.py" | test | ordinary | shallow. [src: "tests/test_status.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_synchronized_timeline.py" | test | ordinary | shallow. [src: "tests/test_synchronized_timeline.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_system_log.py" | test | ordinary | shallow. [src: "tests/test_system_log.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_throughput.py" | test | ordinary | shallow. [src: "tests/test_throughput.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_ui_catalog.py" | test | ordinary | shallow. [src: "tests/test_ui_catalog.py"#L1] Role and importance are retrieval hints. [asserted]

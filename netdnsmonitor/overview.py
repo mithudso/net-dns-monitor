@@ -22,6 +22,14 @@ SPACING = 14
 BAR_HEIGHT = 54
 RECOVERY = ("choose_observe", "choose_assist", "choose_automatic", "choose_resilient")
 OPTIONAL = {
+    "test_again": (
+        "Test again",
+        "Compare internet and DNS checks and retry affected applications without repairing anything.",
+    ),
+    "view_incident": (
+        "View incident",
+        "Open the first current application incident in History. Review before exporting.",
+    ),
     "mark_stall": (
         "I'm having a problem",
         "Mark the last five minutes and capture one minute of extra checks without a repair.",
@@ -72,6 +80,7 @@ def _host_class():
         def controlTextDidChange_(self, notification):
             if (pages := self.pages()) is not None:
                 pages.replay.selectItemAtIndex_(0)
+                pages.buttons["focus_incident"].setHidden_(True)
                 pages.filters_changed()
 
     return NDMOverviewHost
@@ -172,7 +181,7 @@ class DashboardPages:
     def _button(self, parent, key: str, label: str, tip: str):
         button = self.a.NSButton.alloc().init()
         button.setTitle_(label)
-        ui_style.style_button(self.a, button, prominent=key in ("what_happened", "history_preview"))
+        ui_style.style_button(self.a, button, prominent=key in ("test_again", "history_preview"))
         self.buttons[key] = self._wire(parent, button, key, label, tip)
         return button
 
@@ -223,6 +232,10 @@ class DashboardPages:
     def _build_summary(self, text_view):
         p = self.overview
         self.current_title = self._label(p, "Current status", 17, strong=True)
+        self.app_health = self._label(p, "", 15, strong=True)
+        self.retest = self._label(p, "", 14)
+        self.current_incident = None
+        self.path_title = self._label(p, "Connection estimates · network path only", 14, muted=True)
         self.power = self._label(p, "", 13, muted=True)
         self.readiness = [self._label(p, "", 14, strong=True) for _ in range(4)]
         self.rating_detail = self._label(p, "", 13)
@@ -268,6 +281,9 @@ class DashboardPages:
         )
         for view in (
             *self.readiness,
+            self.app_health,
+            self.retest,
+            self.path_title,
             self.power,
             self.installation,
             self.cause,
@@ -376,8 +392,11 @@ class DashboardPages:
             self.a.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (220, 32)), False),
             "history_replay",
             "Replay an incident",
-            "Choose a recorded interruption or capture. Preview and export follow this selection.",
+            "Choose an application incident, connection interruption or capture. Preview and export follow this selection.",
         )
+        self._button(
+            p, "focus_incident", "Show on timeline", "Zoom to the selected incident."
+        ).setHidden_(True)
         self.markers = []
         self._captures([])
         self.period = self._segments(
@@ -429,6 +448,7 @@ class DashboardPages:
             "Show the recorded evidence for this selection.",
         )
         self.replay.setEnabled_(bool(entries))
+        self.buttons["focus_incident"].setHidden_(self._marker() is None)
         if previous != self._marker():
             self.filters_changed()
 
@@ -462,14 +482,47 @@ class DashboardPages:
 
     def action(self, identifier: str) -> str | None:
         """Return the app action, or handle presentation-only updates here."""
+        if identifier == "view_incident":
+            if not self.current_incident or self.buttons[identifier].isHidden():
+                return None
+            marker, name, network = self.current_incident
+            self.health.network.selectItemAtIndex_(
+                self.health.keys.index(network) if network in self.health.keys else 0
+            )
+            self.health.refresh()
+            self.period.setSelectedSegment_(2)
+            self.query.setStringValue_("")
+            self._captures([(marker, name)])
+            self.replay.selectItemAtIndex_(1)
+            self.buttons["focus_incident"].setHidden_(False)
+            self.show_page("history")
+            self.health.focus_incident(marker[0], network)
+            self.timeline.scrollPoint_((0, max(0, self.incident_title.frame().origin.y - 10)))
+            return None
+        if identifier == "focus_incident":
+            marker = self._marker()
+            if marker is not None:
+                at = marker[0] if isinstance(marker, tuple) else marker
+                if self.health.focus_incident(at):
+                    self.timeline.scrollPoint_((0, 0))
+                else:
+                    self.history_status.setStringValue_(
+                        "No detailed chart readings near this incident."
+                    )
+            return None
         if identifier == "open_history":
             self.show_page("history")
             self.timeline.scrollPoint_((0, max(0, self.incident_title.frame().origin.y - 10)))
             return None
         if identifier in ("history_search", "history_period", "history_clear", "health_network"):
             self.replay.selectItemAtIndex_(0)
+            self.buttons["focus_incident"].setHidden_(True)
         if identifier == "history_replay":
             self.query.setStringValue_("")
+            marker = self._marker()
+            self.buttons["focus_incident"].setHidden_(marker is None)
+            if marker is not None:
+                self.health.focus_incident(marker[0] if isinstance(marker, tuple) else marker)
             _replace(self.history, "Reading recorded evidence…")
             identifier = "history_refresh"
         if identifier.startswith("activity_"):
@@ -545,7 +598,12 @@ class DashboardPages:
             }
         if "captures" in data:
             self._captures(data["captures"])
+        if "current_incident" in data:
+            self.current_incident = data["current_incident"]
+        if "retesting" in data:
+            self.buttons["test_again"].setEnabled_(not data["retesting"])
         if "readiness" in data:
+            self.path_title.setHidden_(False)
             details = [
                 "Estimated from recent checks. These scores cannot measure bandwidth or guarantee app performance."
             ]
@@ -553,7 +611,14 @@ class DashboardPages:
                 self.readiness, data["readiness"], strict=True
             ):
                 value = "Waiting" if score is None else f"{score}/100"
-                view.setStringValue_(f"{title} · {value}\n{confidence} confidence")
+                affected = data.get("affected", {}).get(title)
+                if affected:
+                    view.setStringValue_(f"{title} · Check failed\n{affected}")
+                    details.append(
+                        f"{title} · {affected} endpoint check failed. Path estimate · {value}"
+                    )
+                else:
+                    view.setStringValue_(f"{title} · {value}\n{confidence} confidence")
                 view.setToolTip_(detail)
                 view.setHidden_(False)
                 if score is not None:
@@ -579,6 +644,8 @@ class DashboardPages:
                 data["samples"] or [], data.get("review_data", {}), data.get("sample_revision")
             )
         for key in (
+            "app_health",
+            "retest",
             "forecast",
             "profile_status",
             "services",
@@ -745,11 +812,15 @@ class DashboardPages:
         y = _paragraph(self.current_title, 0, 0, width)
         y = _paragraph(self.updated, 0, y + 4, width)
         y = _paragraph(self.headline, 0, y + 3, width)
+        if not self.app_health.isHidden():
+            y = _paragraph(self.app_health, 0, y + 4, width)
         y = _paragraph(self.confidence, 0, y + 5, width) + 8
         if not self.forecast.isHidden():
             y = _paragraph(self.forecast, 0, y, width) + 8
         y = self._row(
             (
+                "test_again",
+                "view_incident",
                 "what_happened",
                 "mark_stall",
                 "approve_repair",
@@ -760,7 +831,10 @@ class DashboardPages:
             y,
             width,
         )
+        if not self.retest.isHidden():
+            y = _paragraph(self.retest, 0, y, width) + 9
         if not self.readiness[0].isHidden():
+            y = _paragraph(self.path_title, 0, y, width) + 5
             columns = 4 if width >= 760 else 2
             cell = math.floor(width / columns)
             for i in range(0, 4, columns):
@@ -823,7 +897,10 @@ class DashboardPages:
         y = self.activity.layout(42, width)
         y = self.health.layout(y, width)
         y = _paragraph(self.incident_title, 0, y, width) + 6
-        y = _place(self.replay, 0, y, width, 32) + 6
+        focus = self.buttons["focus_incident"]
+        if not focus.isHidden():
+            _place(focus, width - 172, y, 172, 32)
+        y = _place(self.replay, 0, y, width if focus.isHidden() else width - 180, 32) + 6
         stacked = width < 680
         search_width = width if stacked else width - 365
         _place(self.query, 0, y + 1, search_width - 130, 30)

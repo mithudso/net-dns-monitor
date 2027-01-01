@@ -41,7 +41,11 @@ def safe_service_result(result: str) -> str | None:
     return result if isinstance(result, str) and result in _OUTCOMES else None
 
 
-def _service_result(row: dict) -> str:
+def failed_service_result(result: str) -> bool:
+    return _OUTCOMES.get(result) == "failed"
+
+
+def service_result(row: dict) -> str:
     ok = row.get("ok")
     if ok is True:
         return "Passed"
@@ -81,9 +85,7 @@ def outcome_summary(counts: dict[str, int]) -> str:
 
 def service_summary(rows: list[dict]) -> str:
     """Use the same outcome labels in the live panel and saved history."""
-    return (
-        outcome_summary(Counter(_OUTCOMES[_service_result(row)] for row in rows)) or "Unavailable"
-    )
+    return outcome_summary(Counter(_OUTCOMES[service_result(row)] for row in rows)) or "Unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +101,9 @@ class Event:
     tcp_ms: float | None = None
     tls_ms: float | None = None
     http_ms: float | None = None
+    # Snapshot the live alert gate before each regular reading. A reset on
+    # reload or pause cannot be reconstructed reliably from timestamps.
+    prior_failures: int | None = None
 
     def describe(self, aliases: dict[str, str]) -> str:
         who = aliases.get(self.service, "Custom service") if self.service else self.name
@@ -112,14 +117,19 @@ class Event:
 
 
 _COLUMNS = ",".join(f.name for f in fields(Event))
-_ADDITIONS = {"sample_kind": "TEXT NOT NULL DEFAULT 'legacy'", **dict.fromkeys(_TIMINGS, "REAL")}
+_ADDITIONS = {
+    "sample_kind": "TEXT NOT NULL DEFAULT 'legacy'",
+    **dict.fromkeys(_TIMINGS, "REAL"),
+    "prior_failures": "INTEGER",
+}
 
 
 def ensure_timeline(db: Connection) -> None:
     """Upgrade the private database in place, including on first read after update."""
     db.execute("""CREATE TABLE IF NOT EXISTS timeline(
         at REAL, network TEXT, name TEXT, result TEXT, service TEXT, elapsed REAL,
-        sample_kind TEXT NOT NULL DEFAULT 'legacy', dns_ms REAL, tcp_ms REAL, tls_ms REAL, http_ms REAL)""")
+        sample_kind TEXT NOT NULL DEFAULT 'legacy', dns_ms REAL, tcp_ms REAL, tls_ms REAL, http_ms REAL,
+        prior_failures INTEGER)""")
     db.execute("CREATE INDEX IF NOT EXISTS timeline_at ON timeline(at)")
     if set(_ADDITIONS).difference(r[1] for r in db.execute("PRAGMA table_info(timeline)")):
         # The history reader and the recorder may both be the first opener.
@@ -129,6 +139,11 @@ def ensure_timeline(db: Connection) -> None:
             for column, kind in _ADDITIONS.items():
                 if column not in present:
                     db.execute(f"ALTER TABLE timeline ADD COLUMN {column} {kind}")
+    # History opens often. Index only possible incident confirmations instead
+    # of scanning hundreds of thousands of healthy checks on every refresh.
+    db.execute("""CREATE INDEX IF NOT EXISTS timeline_confirmations ON timeline(at)
+        WHERE sample_kind='regular' AND result GLOB '* failed*'
+        AND (prior_failures=1 OR prior_failures IS NULL)""")
 
 
 def service_ids(items: list[str]) -> dict[str, str]:
@@ -185,6 +200,10 @@ def transitions(
         key = item.service, item.sample_kind
         last = previous.get(key)
         previous[key] = item.result
+        if item.prior_failures == 0 and _OUTCOMES.get(last) == "failed":
+            # Network/configuration changes, missing polls or a restart can
+            # end the alert streak even while the visible path looks stable.
+            last = None
         if last == item.result:
             continue
         if item.result == "Passed":
@@ -290,11 +309,16 @@ class Timeline:
     ) -> list[str]:
         """A delayed or missing sample cannot supply the second failed reading."""
         notices = []
-        self.streaks = {k: v for k, v in self.streaks.items() if k in aliases}
+        if not extra:
+            observed = set(list(aliases)[: len(rows)])
+            self.streaks = {k: v for k, v in self.streaks.items() if k in observed}
         for token, row in zip(aliases, rows, strict=False):
             ok = row.get("ok")
-            result = _service_result(row)
+            result = service_result(row)
             elapsed = None if result in (_PAUSED, "Unmeasured") else number(row.get("elapsed_ms"))
+            n, prior, prior_network = self.streaks.get(token, (0, 0, None))
+            if not network or network != prior_network or not 0 < at - prior <= 1.6 * cadence:
+                n = 0
             self.add(
                 Event(
                     at,
@@ -305,14 +329,12 @@ class Timeline:
                     elapsed,
                     "diagnostic" if extra else "regular",
                     *(None if result == _PAUSED else number(row.get(key)) for key in _TIMINGS),
+                    prior_failures=None if extra else n,
                 )
             )
             if extra:
                 continue
-            n, prior, prior_network = self.streaks.get(token, (0, 0, None))
             title = aliases[token]
-            if not network or network != prior_network or not 0 < at - prior <= 1.6 * cadence:
-                n = 0
             if ok is True and n >= 2:
                 notices.append(f"{title} responded again.")
             elif ok is False and n == 1:

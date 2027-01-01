@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from datetime import date
 
 from netdnsmonitor import incident_timeline
 from netdnsmonitor.graphs import _draw_text
@@ -37,12 +38,13 @@ def scoped_rows(rows, scope):
     skipped = False
     for r in rows:
         if r.get("network") == scope:
-            if skipped and result:
-                # An intervening network always breaks the polyline.
-                result[-1] = dict(result[-1], cadence=0)
             result.append(r)
             skipped = False
         else:
+            if not skipped and result:
+                # End continuity immediately, even when a service check
+                # arrives before the next ordinary poll on this network.
+                result[-1] = dict(result[-1], cadence=0)
             skipped = True
     return result
 
@@ -105,7 +107,11 @@ class HealthPanel:
         return list(mapping)
 
     def update(self, rows, data, revision):
-        self.rows, self.data, self.revision = rows, data, revision
+        # Without a revision, invalidate once per snapshot, never per
+        # mouse movement. Unchanged chart data can be shared for the drag.
+        self.rows, self.data = rows, data
+        self.revision = revision if revision is not None else object()
+        self.events_revision = data.get("revision") or object()
         previous = self.scope
         self.keys = self._choices(
             self.network,
@@ -127,9 +133,17 @@ class HealthPanel:
         self.refresh()
 
     def refresh(self):
-        revision = (self.revision, self.scope) if self.revision is not None else None
-        if revision is None or revision != self.pages.activity.revision:
-            self.pages.activity.update(scoped_rows(self.rows, self.scope), revision)
+        revision = (
+            (self.revision, self.scope),
+            self.events_revision,
+            tuple(self.data.get("aliases", {}).items()),
+            tuple(self.data.get("labels", {}).items()),
+            date.today(),
+        )
+        if revision != self.pages.activity.revision:
+            self.pages.activity.update(
+                scoped_rows(self.rows, self.scope), revision, self.data, self.scope
+            )
         self.points = []
         tab = self.tabs.selectedSegment()
         if tab == 0:
@@ -152,10 +166,21 @@ class HealthPanel:
             text = self.data.get("weekly") or "Weekly reports are off or waiting for measurements."
         self.replace(self.view, text)
 
+    def focus_incident(self, at: float, network: str | None = None) -> bool:
+        """Focus a replay without changing the report or its reviewed filters."""
+        if self.scope is not None and network not in (None, self.scope):
+            return False
+        if not self.pages.activity.focus(at, network or self.scope):
+            return False
+        self.tabs.setSelectedSegment_(0)
+        self.refresh()
+        self.pages.layout()
+        return True
+
     def _timeline(self):
         d = self.data
-        cache = (d.get("revision"), self.scope)
-        if self.merged != cache or not d.get("revision"):
+        cache = self.pages.activity.revision
+        if self.merged != cache:
             events = incident_timeline.describe_history(
                 self.rows,
                 d.get("events", []),
@@ -169,12 +194,12 @@ class HealthPanel:
         activity = self.pages.activity
         if not self.lines:
             return "No recorded changes here. Choose a different network or wait for a reading."
-        if activity.follow or not activity.activity.times:
+        if activity.follow or not activity.activity.moments:
             return (
                 "Latest changes first · move the chart slider to explore earlier events.\n"
                 + "\n".join(reversed(self.lines[-120:]))
             )
-        at = activity.activity.times[activity.activity.selected]
+        at = activity.activity.at
         i = bisect_right(self.times, at)
         nearby = [*self.lines[max(0, i - 3) : i], "— Selected reading —", *self.lines[i : i + 30]]
         return "\n".join(nearby)

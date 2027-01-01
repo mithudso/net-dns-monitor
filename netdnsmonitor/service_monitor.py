@@ -244,6 +244,7 @@ class ServiceMonitor:
         tunnel_default: bool | None = None,
         network_id=None,
         diagnostic: bool = False,
+        selected: tuple[str, ...] | None = None,
     ) -> list[dict]:
         validate_checks(items)
         if not math.isfinite(timeout) or timeout <= 0:
@@ -257,6 +258,10 @@ class ServiceMonitor:
             if identity != self._identity:
                 self._history.clear()
                 self._identity = identity
+            # A targeted diagnostic shares the in-flight limit and keeps
+            # independent statistics. Only configured targets are eligible.
+            if diagnostic and selected is not None:
+                targets = [t for item, t in zip(items, targets, strict=True) if item in selected]
             return self._batch(targets, deadline, vpn_connected, diagnostic)
         finally:
             self._lock.release()
