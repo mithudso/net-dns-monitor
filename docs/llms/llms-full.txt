@@ -1,7 +1,7 @@
 # net-dns-monitor — bounded guide to the source tree
-> Source: repository worktree · remote URL omitted @ cdb469e dirty
+> Source: repository worktree · remote URL omitted @ e6d8afe dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 351 enumerated / 0 deep-read / 351 shallow · partial: census only; no deep cards or executable inventory
+> Census: 360 enumerated / 0 deep-read / 360 shallow · partial: census only; no deep cards or executable inventory
 
 - Product/setup: README.md. [src: README.md#L1]
 - Agent constraints and verification: CLAUDE.md. [src: CLAUDE.md#L1]
@@ -37,9 +37,13 @@
 
 - Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots. [src: netdnsmonitor/activity.py]
 - Renders the native activity calendar, time zoom, event markers and selectable measurement overlays. [src: netdnsmonitor/activity_chart.py]
+- Keeps one read-only check in flight while diagnosis is busy or a one-minute capture is active. [src: netdnsmonitor/capture.py]
 - Classify address and DNS evidence. A single failed DNS reference is insufficient for automatic repair. [src: netdnsmonitor/classifier.py]
+- Links timeline navigation, response charts and weekly reports to the selected local network. [src: netdnsmonitor/health_panel.py]
 - Search episodes locally. Assemble the separate allowlisted report before preview and export. [src: netdnsmonitor/incident_history.py]
+- Persists service transitions, diagnostic observations and weekly snapshots in the private history database. [src: netdnsmonitor/incident_timeline.py]
 - Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review. [src: netdnsmonitor/isp_pdf.py]
+- Compares reliability across networks, scores warnings and suggests Wi-Fi checks from observed conditions. [src: netdnsmonitor/network_health.py]
 - Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe. [src: netdnsmonitor/network_profiles.py]
 - Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings. [src: netdnsmonitor/observations.py]
 - Display native health cards, profile choices, first-run guidance and incident search with PDF export. [src: netdnsmonitor/overview.py]

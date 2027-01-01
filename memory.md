@@ -818,3 +818,29 @@ builds. The signed 1.1 artifacts and production services were unchanged.
 Deliver through the pull request checks and verify the merged tree.
 Before distribution, verify Finder installation and upgrade, roaming,
 VoiceOver, notifications and real network behavior on test hardware.
+
+## v44 - 2026-12-31 - Incident timeline and network health
+
+Delta: 1
+
+Direct 1.3 (4) started at e6d8afe. The incident timeline retains transient
+timeouts and recoveries across restarts. Provider reports isolate the chosen
+network and invalidate the preview on filter changes. Independent capture
+checks stay outside the incident gate, alert streaks and downtime totals.
+History adds application timings, comparison by network, weekly reports,
+trend scoring and Wi-Fi advice. Settings distinguish active and saved choices.
+
+The optimizer sweep reached 342 routed assignments across 370 tracked files
+and three local metadata entries. Initial approval of the chart, capture
+and alert logic changed after synthetic boundary tests. Corrected mixed
+15-minute buckets, recovery visibility and delayed alert streaks. All three
+counterexamples passed on the revised sources. Full per-file review,
+semantic checks and real field validation remain incomplete.
+
+Ruff, documentation collection, 3,605 app tests, 70 DevSearch tests and
+10 storefront tests passed. One optional LaunchAgent comparison skipped.
+Test image upgrades preserved state in both direct editions. The Store
+build passed packaging checks. Real-device scenarios are in the testing guide.
+
+Next run the repository bootstrapper on this implementation, then validate
+and deliver through CI. Production downloads and the Store release stay separate.

@@ -100,7 +100,7 @@ report, because someone will act on it.
 ## Commands — before you claim a change works
 
 ```bash
-ruff check . && ruff format --check . && python3 -m pytest -q   # 3537 tests, offline
+ruff check . && ruff format --check . && python3 -m pytest -q   # 3606 tests, offline
 ```
 
 CI also checks the documentation, runs the separate DevSearch suite on

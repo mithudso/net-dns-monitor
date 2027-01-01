@@ -23,8 +23,14 @@ rounded and lightly translucent so monospaced text stays legible over the materi
 
 ## The dashboard
 
-The two actions you reach for during an outage stay buttons: **Ping now** and **Run full
-diagnosis**. Everything else sits in a pull-down menu by category:
+**Overview** shows the latest evidence and next step. Choose **I'm having a
+problem** to mark a stall, or **What just happened?** to review recent checks.
+In **History**, use the timeline, application charts, network comparisons
+and weekly reports to investigate changes. Choose a network and review
+the [provider report](RELIABILITY.md#prepare-a-provider-report) before export.
+
+**Diagnostics** keeps **Ping now** and **Run full diagnosis** as buttons.
+The remaining diagnostic actions sit in menus grouped by category.
 
 | Menu | Holds |
 |---|---|

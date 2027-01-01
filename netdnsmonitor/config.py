@@ -25,6 +25,8 @@ DEFAULT_CONFIG = {
     "profile_label": "",
     "menu_sparkline": False,
     "service_checks": [],
+    "service_alerts": False,
+    "weekly_reports": True,
     "dns_controls": ["www.apple.com", "www.microsoft.com"],
     "repair_budget": 4,
     "repair_cooldown_seconds": 300,

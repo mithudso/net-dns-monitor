@@ -4,8 +4,16 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
-Use **What just happened?** within five minutes of a stall to compare local
-measurements and see what to investigate. Open **Overview** to see what failed, when the last measurement arrived and
+When a call freezes, choose **I'm having a problem** from the menu or
+**Overview**. The monitor marks the preceding five minutes and runs extra
+read-only checks for one minute. **What just happened?** shows recent
+failures and recoveries even if your application has started working again.
+
+In **History**, use **Timeline** to line up symptoms, **Apps** for endpoint
+response times, **Networks** for reliability and **Weekly** for changes.
+Choose the connection you want to report on before exporting to your provider.
+
+Open **Overview** to see what failed, when the last measurement arrived and
 what to try next. **Check setup** tests the configured targets without
 triggering repairs. **History** lets you search interruptions, compare periods
 and preview a private summary before exporting. **Diagnostics** retains the

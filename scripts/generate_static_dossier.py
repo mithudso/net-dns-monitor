@@ -245,9 +245,13 @@ def main() -> None:
         for name in (
             "activity",
             "activity_chart",
+            "capture",
             "classifier",
+            "health_panel",
             "incident_history",
+            "incident_timeline",
             "isp_pdf",
+            "network_health",
             "network_profiles",
             "observations",
             "overview",

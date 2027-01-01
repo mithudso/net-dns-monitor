@@ -19,7 +19,9 @@ Three tables:
 
 SETTING_TIPS = {
     "dns_controls": "Independent reference domains checked alongside the control domain. Use up to eight bare names. Restart to apply.",
-    "service_checks": "Opt in to service checks on trusted networks (on all networks in the App Store edition). Enter zoom, teams, microsoft365, chatgpt, claude, https://example.com, tcp://nas.local:443 or vpn://internal.example:443. Do not include credentials.",
+    "service_checks": "Choose services and add optional comma-separated endpoints such as https://example.com, tcp://nas.local:443 or vpn://internal.example:443. Leave all blank to stop. Never include credentials or paths.",
+    "service_alerts": "Show local notifications for the services you select. This does not turn on checks.",
+    "weekly_reports": "Save a weekly summary on this Mac. Turn off to stop new summaries and hide older ones.",
     "profile_label": "Optional local nickname such as Home, Work, Hotel, Hotspot or VPN. Save before choosing Trust network. Trust again to relabel.",
     "menu_sparkline": "Add the recent ping latency trend to the menu bar.",
     "recovery_mode": "Default for newly trusted networks. Choose observe, assist, automatic or resilient. Resilient also allows configured service failover. Needs a restart.",
@@ -64,8 +66,8 @@ SETTING_TIPS = {
     "resolution_timeout_seconds": "Advisory per-lookup timeout. The batch deadline is the real cap.",
     "resolution_max_workers": "How many names are looked up in parallel.",
     # Windows and graphs
-    "open_dashboard_at_launch": "Open the dashboard window when the app starts.",
-    "auto_open_console": "Open the shell console when the app starts. Not available in the App Store edition.",
+    "open_dashboard_at_launch": "Open the dashboard window when the app starts. Needs a restart.",
+    "auto_open_console": "Open the shell console when the app starts. Needs a restart. Not available in the App Store edition.",
     "ui_refresh_seconds": "How often open windows repaint. Needs a restart.",
     "dock_refresh_seconds": "Minimum seconds between Dock tile repaints when only the round-trip time changed.",
     "history_max_samples": "How many samples the graphs keep. Needs a restart.",
@@ -155,6 +157,7 @@ SETTING_TIPS = {
 }
 
 GROUP_TIPS = {
+    "Application monitoring": "Choose individual services to check and local alerts. Results describe connectivity only.",
     "Recovery and alerts": "Configure recovery and alerts.",
     "Performance intelligence": "Configure performance intelligence.",
     "Analysis and updates": "Configure analysis and updates.",

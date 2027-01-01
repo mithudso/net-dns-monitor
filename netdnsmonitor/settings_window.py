@@ -50,16 +50,25 @@ from netdnsmonitor.config import (
     target_problem,
     validate_config,
 )
+from netdnsmonitor.service_monitor import _PRESETS as SERVICE_PRESETS
 from netdnsmonitor.ui_catalog import CONTROL_TIPS, GROUP_TIPS, SETTING_TIPS
 
 # (key, label, kind). Grouped in display order. `kind` drives parsing, and a
 # wrong kind is the difference between 5 and "5" reaching bind() or a timer.
 GROUPS = [
     (
+        "Application monitoring",
+        [
+            ("service_checks", "Custom endpoints (comma separated)", "list"),
+            ("service_alerts", "Local service alerts", "bool"),
+            ("weekly_reports", "Save weekly reports on this Mac", "bool"),
+        ],
+    ),
+    (
         "Recovery and alerts",
         [
             ("profile_label", "Label for next trusted network", "str"),
-            ("recovery_mode", "Recovery for newly trusted networks", "str"),
+            ("recovery_mode", "New trusted network recovery", "str"),
             ("repair_budget", "Repairs per hour", "int"),
             ("repair_cooldown_seconds", "Cooldown per repair (seconds)", "int"),
             ("maintenance_window", "Pause repairs (HH:MM-HH:MM)", "str"),
@@ -94,7 +103,7 @@ GROUPS = [
             ("ping_host_v6", "IPv6 host to ping first (blank = off)", "str"),
             ("ping_host", "Host to ping", "str"),
             ("ping_fallback_host", "Fallback host to ping (blank = off)", "str"),
-            ("ping_host_name", "Host name to ping last, over IPv6 (blank = off)", "str"),
+            ("ping_host_name", "Last IPv6 host name (blank = off)", "str"),
             ("ping_interval_seconds", "Ping every (seconds)", "int"),
             ("ping_timeout_seconds", "Ping timeout (seconds)", "float"),
             ("ping_failure_threshold", "Alert after N failed pings", "int"),
@@ -105,16 +114,15 @@ GROUPS = [
     (
         "Incident detection",
         [
-            ("external_targets", "Internet targets (IP:port, comma separated)", "targets"),
-            ("internal_targets", "LAN targets (IP:port, comma separated)", "targets"),
+            ("external_targets", "Internet targets (IP:port)", "targets"),
+            ("internal_targets", "LAN targets (IP:port)", "targets"),
             ("poll_interval_seconds", "Probe every (seconds)", "int"),
             ("failure_threshold", "Incident after N failures", "int"),
             ("success_threshold", "Clear after N successes", "int"),
-            ("dns_controls", "Independent DNS controls (comma separated)", "list"),
-            ("service_checks", "Optional services (comma separated)", "list"),
-            ("domains", "Domains checked for DNS (comma separated)", "list"),
+            ("dns_controls", "Independent DNS controls", "list"),
+            ("domains", "Domains to check", "list"),
             ("log_lookback", "Log lookback window", "str"),
-            ("sensitive_strings", "Redact from escalations (comma separated)", "list"),
+            ("sensitive_strings", "Redact from escalations", "list"),
         ],
     ),
     (
@@ -140,7 +148,7 @@ GROUPS = [
     (
         "LAN peer discovery",
         [
-            ("peer_discovery_enabled", "Enabled (broadcasts hostname + health)", "bool"),
+            ("peer_discovery_enabled", "Broadcast hostname and health", "bool"),
             ("peer_port", "UDP port", "int"),
             ("peer_announce_seconds", "Announce every (seconds)", "int"),
             ("peer_current_seconds", "Counts as current for (seconds)", "int"),
@@ -172,10 +180,10 @@ GROUPS = [
             ("failover_enabled", "Fail over automatically", "bool"),
             ("failover_preferred_service", "Preferred service", "str"),
             ("failover_backup_service", "Backup service", "str"),
-            ("failover_backup_services", "Additional backups (comma separated)", "list"),
+            ("failover_backup_services", "Additional backup services", "list"),
             ("failover_trigger_classifications", "Trigger on (comma separated)", "list"),
             ("failover_failback_threshold", "Healthy ticks before failback", "int"),
-            ("failover_cooldown_seconds", "Cooldown between switches (seconds)", "int"),
+            ("failover_cooldown_seconds", "Switch cooldown (seconds)", "int"),
             ("failover_max_switches_per_hour", "Maximum switches per hour", "int"),
             (
                 # "targets", not "list": these are host/port pairs and need the
@@ -183,10 +191,10 @@ GROUPS = [
                 # would save ["192.168.68.1:53"] -- strings, not pairs -- and the
                 # prober would silently probe nothing.
                 "failover_probe_targets",
-                "Reachability probe targets (IP:port, comma separated)",
+                "Reachability targets (IP:port)",
                 "targets",
             ),
-            ("failover_probe_timeout_seconds", "Reachability probe budget (0 = default)", "float"),
+            ("failover_probe_timeout_seconds", "Probe budget (0 = default)", "float"),
             ("failover_speedtest_host", "Throughput probe host", "str"),
             ("failover_speedtest_path", "Throughput probe path", "str"),
             ("failover_speedtest_port", "Throughput probe port", "int"),
@@ -284,6 +292,8 @@ NEEDS_RESTART = {
     "repair_cooldown_seconds",
     "maintenance_window",
     "peer_require_auth",
+    "open_dashboard_at_launch",
+    "auto_open_console",
     "external_targets",
     "internal_targets",
     "reports_dir",
@@ -751,7 +761,36 @@ GROUP_GAP = 24
 # Room for the notice's path line to wrap once: a sandbox container path runs
 # past the width of the window.
 NOTICE_HEIGHT = 70
-CHROME_HEIGHT = 76 + NOTICE_HEIGHT
+SUMMARY_HEIGHT = 32
+CHROME_HEIGHT = 76 + NOTICE_HEIGHT + SUMMARY_HEIGHT
+SERVICE_HEIGHT = 80
+PRESET_HEIGHT = 38
+# Each shortcut edits only the two display controls, never consent or checks.
+DISPLAY_PRESETS = {
+    "menu": ("Compact", False, False),
+    "trend": ("Trend", True, False),
+    "dashboard": ("Dashboard", True, True),
+}
+
+
+def _combine_services(saved: list[str], selected: list[str], custom: list[str]) -> list[str]:
+    """Keep existing presets in their original case and position on unrelated saves."""
+    result = []
+    endpoints = iter(custom)
+    for item in saved:
+        if item.lower() in SERVICE_PRESETS:
+            if item.lower() in selected:
+                result.append(item)
+        else:
+            endpoint = next(endpoints, None)
+            if endpoint is not None:
+                result.append(endpoint)
+    result.extend(endpoints)
+    existing = {s.lower() for s in saved}
+    result.extend(key for key in selected if key not in existing)
+    return result
+
+
 # The row of options that are not config keys (login item, credentials, ...).
 APP_ROW_HEIGHT = 40
 
@@ -767,6 +806,9 @@ class SettingsWindow:
         hidden_keys: frozenset = frozenset(),
         app_options: Optional[list] = None,
         on_app_action: Optional[Callable[[str], None]] = None,
+        running_config: Optional[dict] = None,
+        store_build: bool = False,
+        on_restart: Optional[Callable[[dict], str]] = None,
     ):
         import AppKit
 
@@ -777,6 +819,14 @@ class SettingsWindow:
         self.app_options = list(app_options or [])
         self.app_controls = {}
         self.fields = {}
+        self.active_labels = {}
+        self.service_buttons = {}
+        self.display_buttons = {}
+        self._saved_services = []
+        self._saved = {}
+        self._running = running_config
+        self._on_restart = on_restart
+        self.restart_button = None
         # Features the current build cannot run are not offered. A hidden key
         # has no field, so collect never sees it and save never writes it.
         self.hidden_keys = frozenset(hidden_keys)
@@ -790,7 +840,10 @@ class SettingsWindow:
 
         rows = sum(len(fields) for _g, fields in visible_groups)
         content_height = rows * ROW_HEIGHT + len(visible_groups) * GROUP_GAP + 20
-        visible_height = min(620, content_height)
+        if "service_checks" not in self.hidden_keys:
+            content_height += SERVICE_HEIGHT
+        content_height += PRESET_HEIGHT
+        visible_height = min(500, content_height)
         app_row = APP_ROW_HEIGHT if self.app_options else 0
 
         self.window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -815,7 +868,9 @@ class SettingsWindow:
         # the comments are already gone.
         self.notice = _label(
             AppKit,
-            AppKit.NSMakeRect(16, visible_height + 62, WINDOW_WIDTH - 32, NOTICE_HEIGHT),
+            AppKit.NSMakeRect(
+                16, visible_height + 62 + SUMMARY_HEIGHT, WINDOW_WIDTH - 32, NOTICE_HEIGHT
+            ),
             settings_notice(
                 config_path_display or DEFAULT_CONFIG_PATH_DISPLAY,
                 restart_hint or SERVICE_RESTART_HINT,
@@ -824,6 +879,32 @@ class SettingsWindow:
         )
         self.notice.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin)
         outer.addSubview_(self.notice)
+
+        y = visible_height + 56
+        self.summary = _label(
+            AppKit,
+            AppKit.NSMakeRect(16, y, WINDOW_WIDTH - (212 if on_restart else 32), 22),
+            "",
+            10.5,
+        )
+        self.summary.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin)
+        outer.addSubview_(self.summary)
+        if on_restart:
+            button = AppKit.NSButton.alloc().initWithFrame_(
+                AppKit.NSMakeRect(WINDOW_WIDTH - 185, y, 165, 28)
+            )
+            button.setTitle_("Restart and apply…")
+            button.setAutoresizingMask_(AppKit.NSViewMinXMargin | AppKit.NSViewMinYMargin)
+            button.setIdentifier_("restart")
+            button.setTarget_(self._target)
+            button.setAction_("invoke:")
+            button.setEnabled_(False)
+            ui_style.style_button(AppKit, button)
+            ui_style.tip(
+                button, "Confirm a restart of this supervised app to apply saved settings."
+            )
+            outer.addSubview_(button)
+            self.restart_button = button
 
         scroll = AppKit.NSScrollView.alloc().initWithFrame_(
             AppKit.NSMakeRect(16, 52, WINDOW_WIDTH - 32, visible_height)
@@ -835,13 +916,22 @@ class SettingsWindow:
             AppKit.NSMakeRect(0, 0, WINDOW_WIDTH - 52, content_height)
         )
 
-        y = content_height - 10
+        y = content_height - 10 - PRESET_HEIGHT
+        self._add_display_presets(AppKit, document, y)
         for group, fields in visible_groups:
             y -= GROUP_GAP
             heading = _label(AppKit, AppKit.NSMakeRect(8, y, LABEL_WIDTH, 18), group.upper(), 10.0)
             ui_style.tip(heading, GROUP_TIPS.get(group, group))
             document.addSubview_(heading)
-            for key, label, _kind in fields:
+            for x, title in (
+                (LABEL_WIDTH + 12, "SAVED / EDIT"),
+                (LABEL_WIDTH + FIELD_WIDTH + 22, "ACTIVE NOW"),
+            ):
+                document.addSubview_(_label(AppKit, AppKit.NSMakeRect(x, y, 112, 18), title, 10.0))
+            for key, label, kind in fields:
+                if key == "service_checks":
+                    y -= SERVICE_HEIGHT
+                    self._add_services(AppKit, document, y, store_build)
                 y -= ROW_HEIGHT
                 suffix = "  (restart)" if key in NEEDS_RESTART else ""
                 row_label = _label(
@@ -852,19 +942,36 @@ class SettingsWindow:
                 )
                 ui_style.tip(row_label, SETTING_TIPS[key])
                 document.addSubview_(row_label)
-                field = AppKit.NSTextField.alloc().initWithFrame_(
-                    AppKit.NSMakeRect(LABEL_WIDTH + 12, y, FIELD_WIDTH, 21)
-                )
-                field.setFont_(
-                    AppKit.NSFont.monospacedSystemFontOfSize_weight_(
-                        10.5, AppKit.NSFontWeightRegular
+                frame = AppKit.NSMakeRect(LABEL_WIDTH + 12, y, FIELD_WIDTH, 21)
+                if kind == "bool":
+                    field = AppKit.NSButton.checkboxWithTitle_target_action_("Enabled", None, None)
+                    field.setFrame_(frame)
+                else:
+                    field = AppKit.NSTextField.alloc().initWithFrame_(frame)
+                    field.setFont_(
+                        AppKit.NSFont.monospacedSystemFontOfSize_weight_(
+                            10.5, AppKit.NSFontWeightRegular
+                        )
                     )
-                )
+                if key == "service_checks":
+                    field.setPlaceholderString_("https://example.com")
+                elif kind in ("list", "targets"):
+                    field.setPlaceholderString_("Separate entries with commas")
                 field.setIdentifier_(key)
                 field.setAccessibilityLabel_(row_label.stringValue())
                 ui_style.tip(field, SETTING_TIPS[key])
                 document.addSubview_(field)
                 self.fields[key] = field
+                active = _label(
+                    AppKit,
+                    AppKit.NSMakeRect(LABEL_WIDTH + FIELD_WIDTH + 22, y + 3, 112, 18),
+                    "",
+                    10.0,
+                )
+                active.cell().setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
+                active.setAccessibilityLabel_(f"{label} active now")
+                document.addSubview_(active)
+                self.active_labels[key] = active
 
         scroll.setDocumentView_(document)
         # An unflipped document opens showing its bottom; start at the first group.
@@ -898,6 +1005,64 @@ class SettingsWindow:
 
         self._add_app_options(AppKit, outer, visible_height + CHROME_HEIGHT)
         self.glass_kind = ui_style.apply_window_glass(AppKit, self.window)
+
+    def _add_display_presets(self, AppKit, document, y):
+        from netdnsmonitor.dashboard import _label
+
+        document.addSubview_(
+            _label(
+                AppKit,
+                AppKit.NSMakeRect(8, y + 2, 274, 20),
+                "Display presets · review before Save",
+                11,
+            )
+        )
+        for i, (key, (title, trend, dashboard)) in enumerate(DISPLAY_PRESETS.items()):
+            button = AppKit.NSButton.alloc().initWithFrame_(
+                AppKit.NSMakeRect(288 + i * 118, y, 114, 28)
+            )
+            button.setTitle_(title)
+            button.setTarget_(self._target)
+            button.setAction_("invoke:")
+            button.setIdentifier_(f"display_{key}")
+            ui_style.style_button(AppKit, button)
+            ui_style.tip(
+                button,
+                f"Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}. Reload cancels edits.",
+            )
+            document.addSubview_(button)
+            self.display_buttons[key] = button
+
+    def _add_services(self, AppKit, document, y, store_build):
+        from netdnsmonitor.dashboard import _label
+
+        policy = (
+            "On all networks in this App Store edition."
+            if store_build
+            else "Only on networks you trust in this app."
+        )
+        self.service_guidance = _label(
+            AppKit,
+            AppKit.NSMakeRect(8, y + 26, 630, 52),
+            f"Checks contact selected hosts. {policy}\n"
+            "No credentials, paths or call data. Up to 12 services. Leave all blank to stop.\n"
+            "Use https://example.com, tcp://host:443 or vpn://host:443. VPN checks use TCP.",
+            10.5,
+        )
+        document.addSubview_(self.service_guidance)
+        x = 8
+        for key, (title, host) in SERVICE_PRESETS.items():
+            control = AppKit.NSButton.checkboxWithTitle_target_action_(title, None, None)
+            control.setIdentifier_(f"service_{key}")
+            control.setFrame_(AppKit.NSMakeRect(x, y, 139 if key == "microsoft365" else 120, 22))
+            control.setAccessibilityLabel_(f"Check {title} at {host}")
+            ui_style.tip(
+                control,
+                f"Check HTTPS access to {host} without signing in. This measures reachability only.",
+            )
+            document.addSubview_(control)
+            self.service_buttons[key] = control
+            x += control.frame().size.width
 
     def _add_app_options(self, AppKit, outer, top):
         """The options that are not config keys, in a row above the notice."""
@@ -949,6 +1114,26 @@ class SettingsWindow:
 
     def _handle(self, sender):
         action = str(sender.identifier() or "")
+        if action.startswith("display_"):
+            title, trend, dashboard = DISPLAY_PRESETS[action.removeprefix("display_")]
+            for key, value in (("menu_sparkline", trend), ("open_dashboard_at_launch", dashboard)):
+                if key in self.fields:
+                    self.fields[key].setState_(int(value))
+            self.set_status(
+                f"{title} preview. Menu trend {'on' if trend else 'off'}. Open dashboard at launch {'on' if dashboard else 'off'}. Save to apply or Reload to undo edits."
+            )
+            return
+        if action == "restart" and self._on_restart:
+            try:
+                if self.has_edits():
+                    self.set_status("Save or reload your edits before restarting.")
+                else:
+                    self.set_status(self._on_restart(self._saved))
+            except Exception as exc:  # noqa: BLE001 - never quit on an invalid draft or failed check
+                self.set_status(
+                    f"Restart cancelled. Check settings and try again ({type(exc).__name__})."
+                )
+            return
         if action in self.app_controls and self.on_app_action is not None:
             try:
                 self.on_app_action(action)
@@ -958,7 +1143,7 @@ class SettingsWindow:
             return
         if action == "save":
             try:
-                message = self.on_save({key: f.stringValue() for key, f in self.fields.items()})
+                message = self.on_save(self.values())
             except ValueError as exc:
                 # A parse error names the offending field. Reported in the window
                 # rather than raised into an AppKit callback, where nobody sees it.
@@ -991,13 +1176,66 @@ class SettingsWindow:
                 message if isinstance(message, str) and message else "Reloaded from disk."
             )
 
+    def values(self) -> dict:
+        """Combine visible presets and endpoints into the same validated config key."""
+        values = {key: f.stringValue() for key, f in self.fields.items()}
+        if "service_checks" in values:
+            selected = [key for key, button in self.service_buttons.items() if button.state()]
+            custom = parse_field("list", values["service_checks"], LABELS["service_checks"])
+            services = _combine_services(self._saved_services, selected, custom)
+            values["service_checks"] = format_field("list", services)
+        return values
+
     def load(self, config: dict):
-        for key, _label, kind in FIELDS:
+        running = self._running if self._running is not None else config
+        pending = set()
+        for key, label, kind in FIELDS:
             field = self.fields.get(key)
-            if field is not None:
-                text = format_field(kind, config.get(key))
-                field.setStringValue_(text)
-                self._loaded[key] = text
+            if field is None:
+                continue
+            saved = config.get(key)
+            if key == "service_checks":
+                self._saved_services = list(saved or [])
+                selected = {s.lower() for s in self._saved_services}
+                for preset, button in self.service_buttons.items():
+                    button.setState_(int(preset in selected))
+                saved = [s for s in self._saved_services if s.lower() not in SERVICE_PRESETS]
+            if kind == "bool":
+                field.setState_(int(bool(saved)))
+            else:
+                field.setStringValue_(format_field(kind, saved))
+            active = running.get(key)
+            value = format_field(kind, active) or "—"
+            if key == "sensitive_strings":
+                value = f"{len(active or [])} entries"
+            if not _same(active, config.get(key)):
+                pending.add(key)
+                value = ("Restart" if key in NEEDS_RESTART else "Reload") + " · " + value
+            current = self.active_labels[key]
+            current.setStringValue_(value)
+            ui_style.tip(current, f"{label} · Active now · {value}")
+        self._saved = dict(config)
+        self._loaded = self.values()
+        restart_count = len(pending & NEEDS_RESTART)
+        reload_count = len(pending) - restart_count
+        messages = []
+        if restart_count:
+            messages.append(f"Saved changes waiting for restart · {restart_count}")
+        if reload_count:
+            messages.append(f"Reload disk changes · {reload_count}")
+        self.summary.setStringValue_(
+            " · ".join(messages) or "Saved settings match the running app."
+        )
+        self.set_status("")
+        if self.restart_button is not None:
+            self.restart_button.setEnabled_(bool(restart_count))
+
+    def has_edits(self) -> bool:
+        try:
+            return bool(self.changed_keys(self.values()))
+        except ValueError:
+            # Even an invalid draft needs to survive reopening the window.
+            return True
 
     def changed_keys(self, values: dict) -> set:
         """Keys whose text differs from what load() put in the field."""

@@ -5,8 +5,8 @@
 #
 # The app reads the copy at ~/.config/net-dns-monitor/config.yaml. install.sh
 # puts this file there on first install; edit it there, or use the settings
-# window, then `net-dns-monitor-service restart`. Any key deleted from that copy
-# falls back to the value below.
+# window. Quit and reopen to apply restart-only edits. Supervised installs
+# can use `net-dns-monitor-service restart`. Missing keys use the defaults below.
 
 # Every target list (these two and failover_probe_targets) takes [IP, port]
 # pairs, and the IP must be a literal address. A hostname is refused: it would
@@ -26,8 +26,11 @@ internal_targets: []
 domains: []
 # Example replacement for the line above: domains: ["example.com"]
 dns_controls: ["www.apple.com", "www.microsoft.com"]
-# Opt in on trusted networks with presets or endpoints without credentials.
+# Optional checks contact the chosen hosts on trusted networks in direct
+# editions and on all networks in the App Store edition. Never add credentials.
 service_checks: []
+service_alerts: false   # Local notifications for configured services only.
+weekly_reports: true   # Automatically save weekly summaries on this Mac.
 
 poll_interval_seconds: 30
 failure_threshold: 2   # consecutive failed checks before declaring an incident

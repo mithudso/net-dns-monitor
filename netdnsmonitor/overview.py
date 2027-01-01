@@ -14,6 +14,7 @@ from typing import Any
 
 from netdnsmonitor import ui_style
 from netdnsmonitor.activity_chart import ActivityPanel
+from netdnsmonitor.health_panel import HealthPanel
 
 PAGES = ("overview", "history", "diagnostics")
 PERIODS = ("day", "week", "month")
@@ -21,6 +22,10 @@ SPACING = 14
 BAR_HEIGHT = 54
 RECOVERY = ("choose_observe", "choose_assist", "choose_automatic", "choose_resilient")
 OPTIONAL = {
+    "mark_stall": (
+        "I'm having a problem",
+        "Mark the last five minutes and capture one minute of extra checks without a repair.",
+    ),
     "what_happened": (
         "What just happened?",
         "Review the last few minutes of readings on this Mac.",
@@ -318,6 +323,7 @@ class DashboardPages:
         p = self.timeline
         self.history_title = self._label(p, "Connection history", 24, strong=True)
         self.activity = ActivityPanel(self, _place, _paragraph)
+        self.health = HealthPanel(self, text_view, _place, _replace)
         self.incident_title = self._label(p, "Incidents and reports", 17, strong=True)
         self.period = self._segments(
             p, "history_period", "History period", ("Day", "Week", "Month"), 1
@@ -355,8 +361,9 @@ class DashboardPages:
         self.pending_preview = None
         self.reviewed = None
 
-    def history_filters(self) -> tuple[str, str]:
-        return str(self.query.stringValue()).strip(), PERIODS[self.period.selectedSegment()]
+    def history_filters(self) -> tuple[str, str] | tuple[str, str, str]:
+        pair = str(self.query.stringValue()).strip(), PERIODS[self.period.selectedSegment()]
+        return (*pair, self.health.scope) if self.health.scope else pair
 
     def filters_changed(self) -> None:
         self.pending_preview = self.reviewed = None
@@ -384,6 +391,17 @@ class DashboardPages:
         """Return the app action, or handle presentation-only updates here."""
         if identifier.startswith("activity_"):
             self.activity.action(identifier)
+            self.health.refresh()
+            return None
+        if identifier.startswith("health_"):
+            if identifier == "health_network":
+                self.filters_changed()
+                self.activity.follow = True
+                _replace(self.history, "Updating incident search…")
+            self.health.refresh()
+            self.layout()
+            if identifier == "health_network":
+                return "history_refresh"
             return None
         if identifier in ("toggle_evidence", "toggle_advice", "toggle_comparisons"):
             button = self.buttons[identifier]
@@ -434,11 +452,19 @@ class DashboardPages:
                 for key, value in data.items()
                 if key not in ("preview", "history", "history_status")
             }
+        if self.health.scope and "history_status" in data:
+            # The name is for this local label only. The reviewed report stays redacted.
+            data = {
+                **data,
+                "history_status": f"{self.health.network.titleOfSelectedItem()} · {data['history_status']}",
+            }
         for key in ("headline", "updated", "evidence", "next_step", "setup", "history_status"):
             if key in data:
                 getattr(self, key).setStringValue_(str(data[key] or ""))
         if "samples" in data:
-            self.activity.update(data["samples"] or [], data.get("sample_revision"))
+            self.health.update(
+                data["samples"] or [], data.get("review_data", {}), data.get("sample_revision")
+            )
         for key in ("forecast", "profile_status", "services", "recap", "comparisons"):
             if key in data:
                 view = getattr(self, key)
@@ -596,7 +622,14 @@ class DashboardPages:
         if not self.forecast.isHidden():
             y = _paragraph(self.forecast, 0, y, width) + 8
         y = self._row(
-            ("what_happened", "approve_repair", "rollback", "insights", "performance_check"),
+            (
+                "what_happened",
+                "mark_stall",
+                "approve_repair",
+                "rollback",
+                "insights",
+                "performance_check",
+            ),
             y,
             width,
         )
@@ -633,8 +666,9 @@ class DashboardPages:
         return bottom if self.first_run else self._layout_setup(bottom + 18, width)
 
     def _layout_history(self, width, height):
-        _place(self.history_title, 0, 0, width, 36)
+        _place(self.history_title, 0, 0, width / 2, 36)
         y = self.activity.layout(42, width)
+        y = self.health.layout(y, width)
         y = _paragraph(self.incident_title, 0, y, width) + 6
         stacked = width < 680
         search_width = width if stacked else width - 365

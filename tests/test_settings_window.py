@@ -687,7 +687,7 @@ def test_loading_populates_every_field_from_the_config():
     window = SettingsWindow(on_save=lambda values: "")
     window.load(DEFAULT_CONFIG)
     assert window.fields["ping_host"].stringValue() == DEFAULT_CONFIG["ping_host"]
-    assert window.fields["peer_discovery_enabled"].stringValue() == "no"
+    assert window.fields["peer_discovery_enabled"].state() == 0
     assert window.fields["external_targets"].stringValue() == "1.1.1.1:443, 8.8.8.8:443"
 
 

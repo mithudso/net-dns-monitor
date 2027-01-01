@@ -1,0 +1,235 @@
+"""History controls for local events, service response times and weekly reports."""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+
+from netdnsmonitor import incident_timeline
+from netdnsmonitor.graphs import _draw_text
+
+
+def response_chart(a, points, width):
+    """One bar per measured hour. Missing hours have no bar."""
+    image = a.NSImage.alloc().initWithSize_((width, 108))
+    image.lockFocus()
+    try:
+        peak = max((v for v in points if v is not None), default=0)
+        _draw_text(a, f"Hourly mean · peak {peak:,.0f} ms", 12, 6, 89, "labelColor")
+        _draw_text(a, "7 days ago", 11, 6, 3, "labelColor")
+        _draw_text(a, "Now", 11, width - 36, 3, "labelColor")
+        step = (width - 12) / len(points)
+        a.NSColor.systemIndigoColor().setFill()
+        for i, value in enumerate(points):
+            if value is not None:
+                a.NSRectFill(
+                    ((6 + i * step, 21), (max(1, step - 0.7), max(2, 64 * value / max(1, peak))))
+                )
+    finally:
+        image.unlockFocus()
+    return image
+
+
+def scoped_rows(rows, scope):
+    if scope is None:
+        return rows
+    result = []
+    skipped = False
+    for r in rows:
+        if r.get("network") == scope:
+            if skipped and result:
+                # An intervening network always breaks the polyline.
+                result[-1] = dict(result[-1], cadence=0)
+            result.append(r)
+            skipped = False
+        else:
+            skipped = True
+    return result
+
+
+class HealthPanel:
+    def __init__(self, pages, text_view, place, replace):
+        self.pages, self.place, self.replace = pages, place, replace
+        parent = pages.timeline
+        a = pages.a
+        self.tabs = pages._segments(
+            parent,
+            "health_tab",
+            "Review connection history",
+            ("Timeline", "Apps", "Networks", "Weekly"),
+            0,
+        )
+
+        def picker(key, label, tip):
+            button = a.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (180, 32)), False)
+            return pages._wire(parent, button, key, label, tip)
+
+        self.network = picker(
+            "health_network",
+            "Network for checks and export",
+            "Filter the chart, timeline, application measurements and provider report.",
+        )
+        self.service = picker(
+            "health_service",
+            "Application response time",
+            "Select a service for seven days of hourly response times.",
+        )
+        self.chart = a.NSImageView.alloc().init()
+        self.chart.setToolTip_(
+            "Successful response times in milliseconds. Blank hours have no timed successes."
+        )
+        parent.addSubview_(self.chart)
+        self.view = pages._pane(parent, text_view, "Local health history", "Waiting for readings.")
+        self.data = {}
+        self.rows = []
+        self.keys = []
+        self.tokens = []
+        self.points = []
+        self.drawn = self.revision = self.merged = None
+        self.update([], {}, None)
+
+    @property
+    def scope(self):
+        i = self.network.indexOfSelectedItem()
+        return self.keys[i] if 0 <= i < len(self.keys) else None
+
+    @staticmethod
+    def _choices(control, mapping, previous, tip):
+        titles = list(mapping.values())
+        if list(control.itemTitles()) != titles:
+            control.removeAllItems()
+            control.addItemsWithTitles_(titles)
+            for item in control.itemArray():
+                item.setToolTip_(tip)
+        control.selectItemAtIndex_(list(mapping).index(previous) if previous in mapping else 0)
+        return list(mapping)
+
+    def update(self, rows, data, revision):
+        self.rows, self.data, self.revision = rows, data, revision
+        previous = self.scope
+        self.keys = self._choices(
+            self.network,
+            {None: "All networks", **data.get("labels", {})},
+            previous,
+            "Show checks and prepare reports for this selection.",
+        )
+        if previous != self.scope:
+            self.pages.filters_changed()
+        index = self.service.indexOfSelectedItem()
+        token = self.tokens[index] if 0 <= index < len(self.tokens) else None
+        self.tokens = self._choices(
+            self.service,
+            data.get("aliases") or {None: "No services selected"},
+            token,
+            "Show response times for this service.",
+        )
+        self.service.setEnabled_(bool(data.get("aliases")))
+        self.refresh()
+
+    def refresh(self):
+        revision = (self.revision, self.scope) if self.revision is not None else None
+        if revision is None or revision != self.pages.activity.revision:
+            self.pages.activity.update(scoped_rows(self.rows, self.scope), revision)
+        self.points = []
+        tab = self.tabs.selectedSegment()
+        if tab == 0:
+            text = self._timeline()
+        elif tab == 1:
+            text = self._applications()
+        elif tab == 2:
+            text = "\n\n".join(
+                filter(
+                    None,
+                    (
+                        "All networks · last 7 days",
+                        self.data.get("comparison") or "Waiting for measurements.",
+                        self.data.get("current_health"),
+                    ),
+                )
+            )
+        else:
+            text = self.data.get("weekly") or "Weekly reports are off or waiting for measurements."
+        self.replace(self.view, text)
+
+    def _timeline(self):
+        d = self.data
+        cache = (d.get("revision"), self.scope)
+        if self.merged != cache or not d.get("revision"):
+            events = incident_timeline.describe_history(
+                self.rows,
+                d.get("events", []),
+                d.get("aliases", {}),
+                self.scope,
+                d.get("labels", {}),
+            )
+            self.lines = [text for _, text in events]
+            self.times = [at for at, _ in events]
+            self.merged = cache
+        activity = self.pages.activity
+        if not self.lines:
+            return "No recorded changes here. Choose a different network or wait for a reading."
+        if activity.follow or not activity.activity.times:
+            return (
+                "Latest changes first · move the chart slider to explore earlier events.\n"
+                + "\n".join(reversed(self.lines[-120:]))
+            )
+        at = activity.activity.times[activity.activity.selected]
+        i = bisect_right(self.times, at)
+        nearby = [*self.lines[max(0, i - 3) : i], "— Selected reading —", *self.lines[i : i + 30]]
+        return "\n".join(nearby)
+
+    def _applications(self):
+        d = self.data
+        if not d.get("aliases"):
+            return "Choose application checks in Settings to start tracking response times."
+        if d.get("stat_scope") != self.scope:
+            return "Loading application history…"
+        selected = self.tokens[self.service.indexOfSelectedItem()]
+        label = d.get("labels", {}).get(self.scope, "All networks")
+        lines = [f"{label} · last 7 days · endpoint checks, including captures"]
+        for token, title in d["aliases"].items():
+            stats = d.get("stats", {}).get(token)
+            if not stats:
+                lines.append(f"{title} · no recorded checks")
+                continue
+            good, total = stats["passed"], stats["total"]
+            lines.append(
+                f"{title} · {good} passed · {total - good} failed · {stats['unknown']} unavailable"
+            )
+            if token == selected:
+                values = [v for v in stats["points"] if v is not None]
+                if values:
+                    self.points = stats["points"]
+                    lines.append(
+                        f"{title} · {values[0]:.0f} ms in 1 measured hour"
+                        if len(values) == 1
+                        else f"Hourly means for {title} · {min(values):.0f}–{max(values):.0f} ms across {len(values)} hours"
+                    )
+        lines.append(
+            "Alerts after two regular failures · "
+            + ("On" if d.get("alerts") else "Off · change in Settings")
+        )
+        return "\n".join(lines)
+
+    def layout(self, y, width):
+        self.place(self.network, width - min(240, width / 2), 2, min(240, width / 2), 32)
+        apps = self.tabs.selectedSegment() == 1
+        self.place(self.tabs, 0, y, min(width, 355), 32)
+        self.service.setHidden_(not apps)
+        if apps:
+            stacked = width < 580
+            x = 0 if stacked else 365
+            if stacked:
+                y += 36
+            self.place(self.service, x, y, min(width - x, 270), 32)
+        y += 38
+        self.chart.setHidden_(not self.points)
+        if self.points:
+            key = (int(width), tuple(self.points))
+            if key != self.drawn:
+                self.chart.setImage_(response_chart(self.pages.a, self.points, int(width)))
+                self.drawn = key
+            self.chart.setAccessibilityLabel_(
+                "Seven days of hourly means in milliseconds. Range in application history."
+            )
+            y = self.place(self.chart, 0, y, width, 108) + 4
+        return self.place(self.view.enclosingScrollView(), 0, y, width, 162) + 18

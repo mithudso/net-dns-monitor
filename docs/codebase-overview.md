@@ -109,26 +109,30 @@ a real default.
 | `insights.py` | | Compare incidents and optionally explain measurements with a local model. |
 | `activity.py` | high | Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots. |
 | `activity_chart.py` | high | Renders the native activity calendar, time zoom, event markers and selectable measurement overlays. |
+| `capture.py` | high | Keeps one read-only check in flight while diagnosis is busy or a one-minute capture is active. |
+| `health_panel.py` | high | Links timeline navigation, response charts and weekly reports to the selected local network. |
+| `incident_timeline.py` | high | Persists service transitions, diagnostic observations and weekly snapshots in the private history database. |
 | `isp_pdf.py` | high | Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review. |
+| `network_health.py` | high | Compares reliability across networks, scores warnings and suggests Wi-Fi checks from observed conditions. |
 | `network_profiles.py` | high | Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe. |
 | `observations.py` | high | Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings. |
-| `profile_state.py` | high | Serializes private profile edits and persists rolling repair budgets across restarts. |
-| `replay.py` | high | Formats recent observations, available before and after measurements and menu trends. No I/O. |
-| `service_monitor.py` | high | Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable. |
 | `overview.py` | | Native navigation, network map and searchable history. |
 | `performance.py` | | Learn per-network baselines and report sustained changes. |
 | `performance_probe.py` | | Optional local wireless and active connectivity checks. |
+| `profile_state.py` | high | Serializes private profile edits and persists rolling repair budgets across restarts. |
 | `recovery.py` | | Enforce recovery policy and one-step approvals. |
 | `reliability.py` | | Coordinate workers and deliver results to the desktop. |
-| `updates.py` | | Verify and stage signed direct edition updates. |
+| `replay.py` | high | Formats recent observations, available before and after measurements and menu trends. No I/O. |
+| `service_monitor.py` | high | Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable. |
 | `stall_log.py` | | Picks every domain that has ever stalled from the resolution log. |
 | `system_log.py` | | The dashboard's unified-log reader, parser and buffer. |
 | `throughput.py` | | Per-interface HTTPS speed test pinned with `IP_BOUND_IF`. |
+| `updates.py` | | Verify and stage signed direct edition updates. |
 
 ## `tests/`
 
 Plain pytest functions with injected fakes. The suite runs offline;
-`docs/TESTING.md` has the commands and the count (`3537`).
+`docs/TESTING.md` has the commands and the count (`3606`).
 
 `tests/conftest.py` (high) holds four autouse fixtures. Each one keeps every
 test away from something real:

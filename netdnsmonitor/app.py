@@ -3,7 +3,7 @@ escalation gate, redaction, report contents, alerting policy, domain
 learning/pruning, notification formatting) lives in already-tested modules;
 this file only wires them to rumps timers and a status-item title.
 
-Six timers, six different cadences, deliberately not merged:
+The regular timers have independent cadences:
 
   poll_interval_seconds (30)       incident detection. TCP reachability + DNS
                                    through the anti-flap gate; the only path
@@ -15,6 +15,8 @@ Six timers, six different cadences, deliberately not merged:
                                    stats, the Dock tile, and the alert.
   resolution_interval_seconds(300) the stalled-domain resolution batch.
   ui_refresh_seconds (1)           repaint the window, drain worker queues.
+                                   Check the observation clock here or on a
+                                   separate 1s timer for slower displays.
   peer_announce_seconds (300)      announce to and heartbeat LAN peers.
   log_view_poll_seconds (30)       read the network parts of the unified log.
 
@@ -62,6 +64,7 @@ from netdnsmonitor import (
     system_log,
 )
 from netdnsmonitor.anthropic_escalator import default_client, make_escalator
+from netdnsmonitor.capture import Capture, LimitedResolver
 from netdnsmonitor.classifier import Classification, classify
 from netdnsmonitor.config import ConfigError, load_config
 from netdnsmonitor.dashboard import (
@@ -967,14 +970,17 @@ class NetDnsMonitorApp(rumps.App):
         self.config = self._load_config(config_path)
         self.profiles = NetworkProfiles(self.config, self.capabilities)
         self._peer_profile = None
-        # Setup tests only user-configured targets. Bypass learning, pruning,
-        # the incident gate, notifications and the entire repair pipeline.
+        # Setup and extra observations use only configured targets. Bypass
+        # learning, pruning, notifications, incident gates and repairs.
+        anchors = anchor_domains(self.config)
         self.setup_probe = make_prober(
             external_targets=[tuple(t) for t in self.config["external_targets"]],
             internal_targets=[tuple(t) for t in self.config["internal_targets"]],
-            domains=anchor_domains(self.config),
+            domains=anchors,
             timeout=float(self.config["probe_timeout_seconds"]),
+            resolve_fn=LimitedResolver(max(1, 2 * len(anchors))),
         )
+        self._capture = Capture()
         self.failover = build_failover(self.config)
         self.remediation_store = build_remediation_store(self.capabilities, config=self.config)
         self.state_machine = build_state_machine(
@@ -1161,6 +1167,10 @@ class NetDnsMonitorApp(rumps.App):
         self.ping_timer.start()
         self.ui_timer = rumps.Timer(self.ui_tick, self.config["ui_refresh_seconds"])
         self.ui_timer.start()
+        if self.config["ui_refresh_seconds"] > 1:
+            # A slow display preference must not slow the capture clock.
+            self.capture_timer = rumps.Timer(self._capture_tick, 1)
+            self.capture_timer.start()
         self.peer_timer = rumps.Timer(self.peer_tick, self.config["peer_announce_seconds"])
         self.peer_timer.start()
         # Its own cadence again, and a slow one: this shells out to `log show`,
@@ -1415,6 +1425,21 @@ class NetDnsMonitorApp(rumps.App):
         self._peers_dirty = False
         self._peers_saved_at = time.monotonic()
 
+    def _capture_tick(self, _sender=None, *, mark=False):
+        try:
+            # Process queued power events before accepting or starting work.
+            self.reliability.drain(self)
+            if mark:
+                self._capture.mark(self)
+            else:
+                self._capture.tick(self)
+            title = self._capture.status() or "I'm having a problem"
+            if self._stall_item.title != title:
+                self._stall_item.title = title
+        except Exception as exc:  # noqa: BLE001 - keep both timers and the menu usable
+            self.last_tick_error = type(exc).__name__
+            self.reliability.message = "Connectivity capture unavailable."
+
     def schedule_poll(self, _sender=None):
         """One outstanding poll, including any result awaiting UI delivery."""
         if self._poll_thread is not None:
@@ -1518,6 +1543,7 @@ class NetDnsMonitorApp(rumps.App):
         )
         if (
             same_network
+            and self.reliability.performance_key == self.profiles.key
             and self.reliability.performance_at
             and 0
             <= time.time() - self.reliability.performance_at
@@ -2526,7 +2552,7 @@ class NetDnsMonitorApp(rumps.App):
         closed this costs a queue poll and a string comparison.
         """
         self._drain_polls()
-        self.reliability.drain(self)
+        self._capture_tick()
         if getattr(self, "_confirm_ping", False):
             self._confirm_ping = False
             if self.ping_stats["down"] and self.reliability.activity.awake:
@@ -2610,9 +2636,65 @@ class NetDnsMonitorApp(rumps.App):
         self._refresh_privilege_status()
         dashboard.show(activate=activate)
 
+    def _settings_supervised(self) -> bool:
+        """A login item or a stale service plist does not guarantee a relaunch."""
+        if (
+            self.capabilities.is_app_store
+            or os.environ.get("XPC_SERVICE_NAME") != SERVICE_AGENT_LABEL
+            or not _service_supervision_enabled()
+        ):
+            return False
+        try:
+            from Foundation import NSBundle
+
+            with open(login_agent_path(SERVICE_AGENT_LABEL), "rb") as stream:
+                agent = plistlib.load(stream)
+            flag = str(_service_support_dir() / "supervise.enabled")
+            return (
+                agent["Label"] == SERVICE_AGENT_LABEL
+                and agent["KeepAlive"]["PathState"][flag] is True
+                and os.path.samefile(
+                    agent["ProgramArguments"][0], NSBundle.mainBundle().executablePath()
+                )
+            )
+        except Exception:  # noqa: BLE001 - do not offer a restart for unreadable service metadata
+            return False
+
     def _settings_restart_hint(self) -> str:
-        # The store build ships no service script to restart it with.
-        return STORE_RESTART_HINT if self.capabilities.is_app_store else SERVICE_RESTART_HINT
+        return SERVICE_RESTART_HINT if self._settings_supervised() else STORE_RESTART_HINT
+
+    def _restart_for_settings(self, expected: dict) -> str:
+        """Quit gracefully only when this instance is supervised and can safely stop."""
+        if not self._settings_supervised():
+            return STORE_RESTART_HINT
+        if not self.choice_prompt(
+            "Restart and apply saved settings?",
+            "Monitoring pauses briefly. The existing login service should reopen the app. "
+            "Save other work first. A staged update may install when the app quits.",
+            "Restart",
+            "Cancel",
+        ):
+            return "Restart cancelled. Saved changes are still pending."
+        if not self._settings_supervised():
+            return STORE_RESTART_HINT
+        if (
+            self.state_machine.flap_gate.state == "incident"
+            or self._poll_thread is not None
+            or self.reliability.running
+            or self._capture.status()
+            or any(t and t.is_alive() for t in (self._action_thread, self._privilege_thread))
+            or any(control and control._busy for control in (self.console, self.remediation_window))
+        ):
+            return "Wait for the incident or running task to finish before restarting."
+        editor = self.remediation_window
+        if editor and editor.session.has_unsaved_changes(
+            editor.current, editor._editor_text(), editor._loaded_text
+        ):
+            return "Save the edited remediation script before restarting."
+        if self._load_config(self.config_path) != expected:
+            return "The saved settings changed. Reload and review them before restarting."
+        rumps.quit_application()
+        return "Restart requested."
 
     def settings_app_state(self) -> dict:
         """What the Settings window's checkboxes should show, read from the system."""
@@ -2684,21 +2766,26 @@ class NetDnsMonitorApp(rumps.App):
         return frozenset(hidden)
 
     def open_settings(self):
+        if self._settings is not None and self._settings.has_edits():
+            self._settings.set_app_state(self.settings_app_state())
+            self._settings.show()
+            self._settings.set_status("Unsaved edits kept. Save to apply or Reload to discard.")
+            return
         if self._settings is None:
-            options = {}
+            supervised = self._settings_supervised()
+            options = {
+                "config_path_display": self.config_path,
+                "restart_hint": SERVICE_RESTART_HINT if supervised else STORE_RESTART_HINT,
+                "running_config": self.config,
+                "store_build": self.capabilities.is_app_store,
+                "app_options": app_options(self.capabilities),
+                "on_app_action": self.handle_settings_action,
+            }
+            if supervised:
+                options["on_restart"] = self._restart_for_settings
             hidden = self.hidden_setting_keys()
             if hidden:
                 options["hidden_keys"] = hidden
-            if self.capabilities.is_app_store:
-                # Its config sits in the sandbox container, not at ~/.config.
-                options.update(
-                    config_path_display=self.config_path,
-                    restart_hint=self._settings_restart_hint(),
-                )
-            options.update(
-                app_options=app_options(self.capabilities),
-                on_app_action=self.handle_settings_action,
-            )
             self._settings = SettingsWindow(on_save=self._save_settings, **options)
         # The file, not the running config: restart-only keys keep their launch
         # values in self.config, and the window edits what is on disk.
@@ -2750,7 +2837,10 @@ class NetDnsMonitorApp(rumps.App):
         }
         previous = dict(self.config)
         result = save_config(self.config_path, updates)
-        self._apply_live_config(self._load_config(self.config_path))
+        fresh = self._load_config(self.config_path)
+        self._apply_live_config(fresh)
+        if self._settings is not None:
+            self._settings.load(fresh)
         note = restart_note(updates, previous=previous, restart_hint=self._settings_restart_hint())
         if result["backup"]:
             note += f"\nPrevious config saved as {os.path.basename(result['backup'])}"
@@ -2765,7 +2855,11 @@ class NetDnsMonitorApp(rumps.App):
         values, so the running config matches what the running objects were
         built from.
         """
+        observed = ("service_checks", "service_alerts", "weekly_reports", "performance_enabled")
+        changed = any(key in fresh and fresh[key] != self.config.get(key) for key in observed)
         self.config.update({k: v for k, v in fresh.items() if k not in NEEDS_RESTART})
+        if changed:
+            self.reliability.activity.settings_changed(self)
         self.state_machine.deferred_analysis = self.config["deferred_analysis"]
         if not self.config["performance_enabled"]:
             self.reliability.performance = {}
@@ -3280,6 +3374,7 @@ class NetDnsMonitorApp(rumps.App):
         would come back the moment the store build ran, whatever this list says.
         """
         caps = self.capabilities
+        self._stall_item = rumps.MenuItem("I'm having a problem", callback=self.mark_stall)
         items: list = [
             # Readouts first: they carry no callback, so they read as a status
             # header rather than as choices.
@@ -3288,6 +3383,7 @@ class NetDnsMonitorApp(rumps.App):
             # The dashboard stays the first thing that can be clicked -- the status
             # item is easy to miss on a notched menu bar, which is why it leads.
             "Open dashboard",
+            self._stall_item,
             rumps.MenuItem("What just happened?", callback=self.show_recap),
         ]
         if caps.remediation_editor:
@@ -3556,6 +3652,9 @@ class NetDnsMonitorApp(rumps.App):
             self._notify(PRIVACY_POLICY_ITEM, outcome)
             return outcome
         return f"ok: opened {url}"
+
+    def mark_stall(self, _sender=None):
+        self._capture_tick(mark=True)
 
     def show_recap(self, _sender=None):
         self.open_dashboard()

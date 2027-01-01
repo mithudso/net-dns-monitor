@@ -153,6 +153,22 @@ Treat generated explanations as hypotheses. An incident ending after a
 repair cannot prove which action restored service.
 
 
+## During a stall
+
+Choose **I'm having a problem** in the menu or Overview. The marker links
+five minutes of available history to the next minute of observations.
+It cannot reconstruct checks missed before you clicked. A read-only
+worker tries the configured address and DNS checks every five seconds.
+It also samples enabled services when permitted. Only one extra connection
+check can run at once. Slow or missing results leave gaps. The capture stops
+if the Mac sleeps or its known network changes.
+
+A separate timer also records background checks on the normal schedule
+when diagnosis, repairs, log collection or analysis delay a regular poll.
+Extra observations leave the normal incident decision, repair policy,
+service alerts, trend scoring and downtime calculation unchanged.
+Regular monitoring continues under your chosen recovery mode.
+
 ## What just happened?
 
 Use the menu or Overview within five minutes of a stall. The recap uses
@@ -160,7 +176,11 @@ recent heartbeats, completed address and DNS checks, available Wi-Fi
 measurements, peer evidence and selected services. It leaves diagnosis
 and repair to the regular monitor. A short problem can fall between checks.
 Select a calendar day in History and zoom to an hour or ten minutes.
-Recent observations retain detail. Older periods show representative
+Move the slider to see changes around a reading in **Timeline**. Choose
+**Latest** to follow new events. Service failures show the stage and the
+first successful response after a failure. A response only tells you that
+the endpoint answered at that time. The view loads up to 8,192 recent
+events and transitions. Recent observations retain detail. Older periods show representative
 readings from 15-minute buckets. Gaps have no interpolated measurements.
 Enable the optional menu sparklines for eight latency and loss samples.
 Full height represents 200 ms or more and 100% loss respectively.
@@ -200,6 +220,22 @@ The view distinguishes reachability, handshake timing and HTTP response.
 Connection jitter and failed checks cannot measure audio or video quality
 inside an active call. Service failures never initiate a repair.
 
+In **History → Apps**, select a service to view seven days of hourly
+mean response times for successful checks. Empty hours lack timed
+successes. Counts include diagnostic checks. Unavailable results have
+their own count. Optional application alerts start off. Two consecutive
+failed regular checks trigger a notice and the next regular success
+reports recovery. Gaps or unavailable results reset the streak.
+
+### Settings and restart
+
+Check preset services or enter custom endpoints. **Compact**, **Trend**
+and **Dashboard** adjust the menu trend and startup view. Review your
+draft against active values before saving. Alert and weekly report
+changes take effect on reload. For changes requiring a restart, follow
+the installation-specific guidance. A confirmed restart is available
+only with a matching supervised installation and saved settings.
+
 ## Trend warnings and reports
 
 With performance monitoring enabled, four progressively worse checks
@@ -209,10 +245,33 @@ a confirmed interruption within ten minutes. Incomplete follow-up without
 an observed interruption is excluded. A small historical sample has
 limited predictive value. Warnings make no configuration changes.
 
+Trend warnings use a separate baseline of at least 24 earlier healthy readings
+on the same connection within a week. **Networks** shows hits, false
+alarms, missed interruptions and incomplete follow-up. It also compares
+problems with and without weak signal, noise, high channel use, roaming
+or traffic when those readings exist. These associations suggest checks
+you can repeat. They cannot prove a cause.
+
+**Weekly** refreshes locally as samples arrive, normally every ten minutes.
+It compares the last seven days with the preceding seven, summarizes
+recurring problems and lists problem hours in local time. The latest
+snapshot of each calendar week replaces the earlier one. Turn off weekly
+reports in Settings to stop creating them. There is no automatic delivery.
+
+## Prepare a provider report
+
+Choose a connection above the chart. This filters the chart, Timeline,
+Apps and report measurements. Networks and Weekly compare connections.
+Older incident files lack a network identity. Their search stays global
+and their text is omitted from a single-network export. When the period
+or its comparison includes multiple identities, choose one to enable
+a preview. Unidentified checks cannot be assigned to a named connection.
+If identification is unavailable, an unscoped report can span connections.
+
 Choose **Preview** and review the text before **Save PDF**. The report
 compares the selected day, week or month with the preceding equal period.
 Peak hours are 18:00–23:00 in the Mac’s local time. Connection statistics
-cover all recorded checks, independent of incident search terms. Coverage
+cover recorded checks for the selected scope, independent of incident search terms. Coverage
 requires adjacent measurements on the same path within 1.6 polling
 intervals. Sleep, monitoring gaps and unfinished intervals contribute no
 measured downtime. A router that responds during an interruption does

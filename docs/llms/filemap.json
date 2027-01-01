@@ -696,6 +696,14 @@
     "provenance": "[src: \"netdnsmonitor/app.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/capture.py",
+    "role": "source",
+    "importance": "high",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/capture.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/classifier.py",
     "role": "source",
     "importance": "high",
@@ -904,6 +912,14 @@
     "provenance": "[src: \"netdnsmonitor/headless.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/health_panel.py",
+    "role": "source",
+    "importance": "high",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/health_panel.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/history.py",
     "role": "source",
     "importance": "normal",
@@ -918,6 +934,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/incident_history.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/incident_timeline.py",
+    "role": "source",
+    "importance": "high",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/incident_timeline.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/insights.py",
@@ -982,6 +1006,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/net_stats.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/network_health.py",
+    "role": "source",
+    "importance": "high",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/network_health.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/network_profiles.py",
@@ -2112,6 +2144,14 @@
     "provenance": "[src: \"tests/test_appstore_screenshots.py\"#L1]"
   },
   {
+    "path": "tests/test_capture.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_capture.py\"#L1]"
+  },
+  {
     "path": "tests/test_check_docs.py",
     "role": "test",
     "importance": "ordinary",
@@ -2288,6 +2328,22 @@
     "provenance": "[src: \"tests/test_graphs.py\"#L1]"
   },
   {
+    "path": "tests/test_guided_settings.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_guided_settings.py\"#L1]"
+  },
+  {
+    "path": "tests/test_health_panel.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_health_panel.py\"#L1]"
+  },
+  {
     "path": "tests/test_history.py",
     "role": "test",
     "importance": "ordinary",
@@ -2302,6 +2358,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_incident_history.py\"#L1]"
+  },
+  {
+    "path": "tests/test_incident_timeline.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_incident_timeline.py\"#L1]"
   },
   {
     "path": "tests/test_indexer_scripts.py",
@@ -2446,6 +2510,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_net_stats.py\"#L1]"
+  },
+  {
+    "path": "tests/test_network_health.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_network_health.py\"#L1]"
   },
   {
     "path": "tests/test_network_profiles.py",

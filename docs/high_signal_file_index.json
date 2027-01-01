@@ -352,6 +352,17 @@
       ]
     },
     {
+      "path": "netdnsmonitor/capture.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Keeps one read-only check in flight while diagnosis is busy or a one-minute capture is active.",
+      "read_when": "Trace capture through app.",
+      "entry_symbols": [
+        "Capture",
+        "LimitedResolver"
+      ]
+    },
+    {
       "path": "netdnsmonitor/classifier.py",
       "role": "library",
       "importance": "high",
@@ -689,6 +700,17 @@
       ]
     },
     {
+      "path": "netdnsmonitor/health_panel.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Links timeline navigation, response charts and weekly reports to the selected local network.",
+      "read_when": "Trace health_panel through overview.",
+      "entry_symbols": [
+        "HealthPanel",
+        "scoped_rows"
+      ]
+    },
+    {
       "path": "netdnsmonitor/history.py",
       "role": "library",
       "importance": "normal",
@@ -706,6 +728,18 @@
       "purpose": "Search episodes locally. Assemble the separate allowlisted report before preview and export.",
       "entry_symbols": [
         "summarize"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/incident_timeline.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Persists service transitions, diagnostic observations and weekly snapshots in the private history database.",
+      "read_when": "Trace incident_timeline through activity.",
+      "entry_symbols": [
+        "Timeline",
+        "Event",
+        "weekly_snapshot"
       ]
     },
     {
@@ -792,6 +826,18 @@
         "read_interface_counters",
         "parse_interface_counters",
         "ThroughputMeter"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/network_health.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Compares reliability across networks, scores warnings and suggests Wi-Fi checks from observed conditions.",
+      "read_when": "Trace network_health through activity.",
+      "entry_symbols": [
+        "weekly_report",
+        "warning_summary",
+        "wifi_advice"
       ]
     },
     {

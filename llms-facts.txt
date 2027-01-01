@@ -1,7 +1,7 @@
 # net-dns-monitor — bounded static facts
-> Source: repository worktree · remote URL omitted @ cdb469e dirty
+> Source: repository worktree · remote URL omitted @ e6d8afe dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 351 enumerated / 0 deep-read / 351 shallow · partial: census only; no deep cards or executable inventory
+> Census: 360 enumerated / 0 deep-read / 360 shallow · partial: census only; no deep cards or executable inventory
 
 - CI checks the app, DevSearch and storefront separately. [src: .github/workflows/ci.yml]
 - The shipped defaults must match DEFAULT_CONFIG. [src: tests/test_config.py]

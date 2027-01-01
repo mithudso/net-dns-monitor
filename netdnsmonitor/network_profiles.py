@@ -150,6 +150,7 @@ class NetworkProfiles:
         self.key = None
         self._details = {}
         self.profile = {}
+        self.labels: dict[str, str] = {}
         self.kind = ""
         self._error = False
         self.policy = None
@@ -241,6 +242,11 @@ class NetworkProfiles:
                     if not re.fullmatch("[0-9a-f]{64}", self.salt):
                         raise ValueError
                     ctx = self._current()
+                    self.labels = {
+                        key: row["label"][:64]
+                        for key, row in data["profiles"].items()
+                        if isinstance(row, dict) and isinstance(row.get("label"), str)
+                    }
                     item = data["profiles"].get(ctx.get("identity"), {})
                     _validate_profile(item)
                 self._error = False
