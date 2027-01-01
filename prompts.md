@@ -427,3 +427,9 @@ Delta: 1
 implement all the suggestions then run all the deep optimizers on the repo and the repo-bootstrapper
 
 Also fix the two identified problems
+
+## v44 - 2027-01-01 - Publish Net DNS Monitor 1.3
+
+Delta: 1
+
+Publish to prod and the app store.

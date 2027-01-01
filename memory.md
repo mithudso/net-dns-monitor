@@ -852,3 +852,31 @@ checks. Use the testing guide for the remaining physical-device scenarios.
 Verify the pull request checks and the tree on the default branch after
 merge. Production downloads, signing, policy publication and Store submission
 remain separate release work.
+
+## v45 - 2027-01-01 - Publish Net DNS Monitor 1.3
+
+Delta: 1
+
+Built from 7e6f684. Kept the first direct candidate private because a
+restrictive build mask made installed resources unreadable to other users.
+Use a private parent directory, a clean source tree with readable files
+and umask 022 during packaging. Inspect the final mounted app and installer
+payload, including copied source, before upload.
+
+Free and Premium 1.3 (5) passed notarization for both apps and disk images,
+Gatekeeper, isolated installation and signed upgrades from 1.1 (2).
+Checked the mounted and installed permissions. Downloaded both disk images
+and update manifests from private release storage and compared every byte.
+Switched the storefront configuration to those four objects. Existing
+purchase links keep their original archives. Billing settings are unchanged.
+
+The Store installer 1.3 (6) passed signature, profile, sandbox and payload
+checks. Transporter delivered it to App Store Connect. Updated the version,
+description and review notes. Sent the approved reply about the optional
+UDP listener and two-Mac test. Confirmed four messages in the review thread.
+The support and privacy page changes merged separately in llms-explorer #474.
+
+Verify production downloads after deploying the reviewed storefront. Attach
+the processed build in App Store Connect, submit and check Apple's status.
+Keep the Store link disabled until a public listing exists. Independent
+clean-Mac, interactive menu-bar and two-Mac tests remain unverified.
