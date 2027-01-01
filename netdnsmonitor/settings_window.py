@@ -80,6 +80,8 @@ GROUPS = [
         "Performance intelligence",
         [
             ("performance_enabled", "Monitor network performance", "bool"),
+            ("adaptive_capture", "Capture slowdowns automatically", "bool"),
+            ("low_power_mode", "Low-power mode", "bool"),
             ("performance_active_probes", "Additional connectivity checks", "bool"),
             ("performance_sensitivity", "Warning sensitivity", "float"),
             ("performance_baseline_rtt", "Learn latency baseline", "bool"),

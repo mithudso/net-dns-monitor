@@ -80,6 +80,8 @@ def notify(
     run_fn: RunFn = subprocess.run,
     env: Optional[Mapping[str, str]] = None,
     post_fn: Optional[PostFn] = None,
+    *,
+    identifier: Optional[str] = None,
 ) -> str:
     """Post a banner and return the status code, never raising.
 
@@ -87,7 +89,10 @@ def notify(
     `user_notify.post` is what runs by default.
     """
     try:
-        status = (post_fn or user_notify.post)(title, subtitle, message)
+        if identifier and post_fn is None:
+            status = user_notify.post(title, subtitle, message, identifier=identifier)
+        else:
+            status = (post_fn or user_notify.post)(title, subtitle, message)
     except Exception as exc:  # noqa: BLE001 - a status, never a message
         status = f"failed:{type(exc).__name__}"
     if status == user_notify.STATUS_QUEUED:
@@ -145,6 +150,8 @@ def network_failed(
     error: Optional[str] = None,
     app_fn: AppFn = _shared_application,
     run_fn: RunFn = subprocess.run,
+    *,
+    identifier: Optional[str] = None,
 ) -> None:
     """Report a missed heartbeat without asserting a connection failure.
 
@@ -161,6 +168,7 @@ def network_failed(
     notify(
         "No ping reply. Check Overview for address and DNS results.",
         title=f"{APP_NAME}: Ping unavailable",
+        identifier=identifier,
         run_fn=run_fn,
     )
 

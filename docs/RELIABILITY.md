@@ -20,6 +20,30 @@
 5. After a problem, use **History** to review the sequence and **Diagnostics**
    to inspect detailed measurements, actions and logs.
 
+## Read the overview
+
+**Current status** gives the latest result and when it arrived. Four
+readiness scores estimate how comfortable a connection may be for video
+calls, gaming, browsing and remote work. Expand **Show estimates** to
+see recent latency, changes in latency, loss and available DNS timing.
+Scores use up to twelve consecutive checks in the last five minutes. The
+most constrained metric limits the score. An identified connection needs
+three distinct timed replies. On an unidentified path one fresh reading
+can give a low-confidence estimate. Scores cannot measure throughput or
+predict an application's performance during a real call.
+
+**What's wrong?** displays a likely cause with confidence. **Show reasoning**
+lists supporting evidence and limits. **What should I do?** gives a next
+step. **What changed?** includes the recent recap, comparisons and a link
+to individual incidents. The built-in explanations run locally without a model.
+
+Under Setup, choose **Installation health** to check the running edition,
+version, build and location. Direct builds compare the login and supervisor
+configuration with the current executable and look for other matching
+app bundles in the user and system Applications folders. A configured
+startup job can still be disabled by macOS. The app never removes copies
+or edits startup jobs during this check. The sandbox reports its own copy.
+
 ## Interpret the evidence
 
 | What you see | What to check next |
@@ -169,6 +193,35 @@ Extra observations leave the normal incident decision, repair policy,
 service alerts, trend scoring and downtime calculation unchanged.
 Regular monitoring continues under your chosen recovery mode.
 
+### Automatic sampling and power use
+
+Both **Capture slowdowns automatically** and **Low-power mode** start off. Automatic capture
+starts the same read-only minute after two missed replies in three heartbeats,
+three consecutive replies of at least 150 ms, or three consecutive timing
+changes of at least 40 ms. A 15-minute cooldown follows a capture start.
+You can still mark a stall manually. Low power mode pauses automatic captures,
+limits routine performance sampling to once every five minutes on a steady
+connection and skips hidden Diagnostics updates. Ordinary probes, heartbeat,
+manual tests and incident detection keep their schedules.
+
+### Replay one incident
+
+Choose **Review incidents** or open **History** and scroll to **Incidents
+and reports**. Pick a period, optionally select a network, then select a
+capture or interruption. Marked windows use the original five minutes before
+and one minute after the marker. The app keeps up to 100 completed or stopped
+windows for up to 30 days, even after high-volume measurements roll off.
+An interruption follows the recorded failure through the next successful
+check or break in evidence. The picker lists up to 100 interruptions and
+100 marked windows. A replay includes up to 8,192 timeline events.
+A network change ends the previous observation with recovery unconfirmed.
+Unidentified readings cannot establish a common path, duration or recovery.
+
+Use **Preview** and inspect the redacted text before **Export…** or **Save PDF…**.
+This selection exports just one incident. Choosing another incident, typing
+a search or changing a filter clears the previous approval. Select **All
+incidents in this period** to prepare a period report again.
+
 ## What just happened?
 
 Use the menu or Overview within five minutes of a stall. The recap uses
@@ -208,6 +261,13 @@ In Assist, review the expected impact before approving one step.
 History lists actions and rechecks. The comparison uses up to four
 readings on each side of a repair within five minutes on the same network.
 
+**History → Networks** shows 30 days of recorded repair attempts by network
+and repair type. Two consecutive passing address and DNS checks within five
+minutes count as observed recovery. Another attempt, a gap or a change of
+network can leave a window incomplete. Several repairs in a single ladder
+share one outcome. These totals update with the archive and cannot establish
+causation. Skipped steps and expired approvals are excluded.
+
 Choose up to twelve optional service checks. Available presets are
 `zoom`, `teams`, `microsoft365`, `chatgpt` and `claude`. A custom check
 can use an HTTPS origin such as https://example.com
@@ -221,9 +281,13 @@ Connection jitter and failed checks cannot measure audio or video quality
 inside an active call. Service failures never initiate a repair.
 
 In **History → Apps**, select a service to view seven days of hourly
-mean response times for successful checks. Empty hours lack timed
-successes. Counts include diagnostic checks. Unavailable results have
-their own count. Optional application alerts start off. Two consecutive
+mean response times, including timed HTTP redirects and access challenges.
+Empty hours have no timed responses. The median, 95th percentile and sample
+count describe total responses and completed DNS, TCP, TLS and HTTP stages.
+Regular, diagnostic and older measurements are separate. Earlier versions
+did not retain individual stage times. A redirect, authentication request,
+access denial, paused VPN check and missing observation each have distinct
+labels. Optional application alerts start off. Two consecutive
 failed regular checks trigger a notice and the next regular success
 reports recovery. Gaps or unavailable results reset the streak.
 

@@ -1,6 +1,7 @@
 """Exercise the independent sample clock with fake probes and no live timers."""
 
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -239,3 +240,136 @@ def test_overview_records_local_timeline_without_changing_ordinary_samples(tmp_p
     assert events[0].result == "Stall marked"
     assert events[1].result == "Address passed · DNS passed"
     assert controller._dashboard is None
+
+
+def heartbeat(m, t, rtt, *, reply=True, loss=0):
+    m.now[0] = t
+    m.app.ping_stats.update(at=1000 + t, reply=reply, rtt_ms=rtt, loss_pct=loss)
+    m.app._capture_tick()
+
+
+def test_actual_heartbeat_drains_trigger_without_reading_the_monitor_gate(monitor):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    start = time.monotonic() - 10
+    m.capture = m.app._capture = Capture(
+        clock=lambda: m.now[0], wall=lambda: time.time() - 10 + m.now[0]
+    )
+    for t in (0, 5, 10):
+        m.now[0] = t
+        m.app._ping_results.put(({"ok": True, "rtt_ms": 205}, (0, 0), start + t))
+        m.app._drain_ping_results()
+        m.app._capture_tick()
+    finish(m)
+    assert [event[2] for event in m.events] == ["Automatic capture", "Stall capture"]
+    assert m.app.state_machine.flap_gate.consecutive_failures == 0
+
+
+@pytest.mark.parametrize(
+    ("samples", "reason"),
+    [
+        ([150, 155, 160], "high latency"),
+        ([10, 90, 30, 80], "Uneven ping times"),
+        ([None, 10, None], "missed pings"),
+    ],
+)
+def test_automatic_capture_needs_sustained_fresh_heartbeats(monitor, samples, reason):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    for i, rtt in enumerate(samples):
+        assert not m.events
+        heartbeat(m, 5 * i, rtt, reply=rtt is not None)
+        if i + 1 < len(samples):
+            for _ in range(5):
+                m.app._capture_tick()
+    assert reason in m.app.reliability.message
+    assert "Automatic capture" in m.capture.status()
+    assert m.events == [(1000 + m.now[0], None, "Automatic capture", 5)]
+    finish(m)
+    assert m.events[-1][2] == "Stall capture"
+    assert not m.app.reliability.activity.recent
+
+
+def test_one_miss_lingering_in_rolling_loss_does_not_start_capture(monitor):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    heartbeat(m, 0, None, reply=False, loss=100)
+    for t in range(5, 65, 5):
+        heartbeat(m, t, 12, loss=9)
+    assert not m.events and not m.capture.status()
+
+
+@pytest.mark.parametrize("gap", ["sleep", "network", "pause", "unmeasured", "stale", "disabled"])
+def test_sustained_ping_problem_must_not_span_a_gap(monitor, gap):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    heartbeat(m, 0, 200)
+    heartbeat(m, 5, 200)
+    if gap == "sleep":
+        m.app.reliability.activity.generation += 2
+        m.app.reliability.activity.last_wake = 1009
+    elif gap == "network":
+        m.app.profiles._details = {"identity": "changed"}
+    elif gap == "pause":
+        heartbeat(m, 10, None, reply=None)
+    elif gap == "unmeasured":
+        heartbeat(m, 10, None, reply=True)
+    elif gap == "stale":
+        m.now[0] = 20
+        m.app._capture_tick()
+    elif gap == "disabled":
+        m.app.config["adaptive_capture"] = False
+        m.app._capture_tick()
+        m.app.config["adaptive_capture"] = True
+    heartbeat(m, m.now[0] + 5, 200)
+    assert not m.events
+
+
+def test_adaptive_run_has_a_fixed_end_and_cooldown_even_after_network_change(monitor):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    for t in range(0, 75, 5):
+        heartbeat(m, t, 200)
+        if m.capture._thread is not None:
+            finish(m)
+    assert m.events[-1][2] == "Capture complete"
+    assert len([event for event in m.events if event[2] == "Stall capture"]) == 12
+    m.app.reliability.activity.generation += 1
+    for t in range(75, 920, 5):
+        heartbeat(m, t, 200)
+    assert not m.capture.status()
+    heartbeat(m, 920, 200)
+    finish(m)
+    assert [event[0] for event in m.events if event[2] == "Automatic capture"] == [1010, 1920]
+
+
+def test_capture_is_opt_in_and_low_power_preserves_manual_and_background_checks(monitor):
+    m = monitor
+    assert m.app.config["adaptive_capture"] is False and m.app.config["low_power_mode"] is False
+    for t in range(0, 20, 5):
+        heartbeat(m, t, 220)
+    m.app._save_settings({"adaptive_capture": "true", "low_power_mode": "true"})
+    assert m.app.config["adaptive_capture"] and m.app.config["low_power_mode"]
+    for t in range(20, 40, 5):
+        heartbeat(m, t, 220)
+    assert not m.events
+    m.app._poll_started = 0
+    m.app._poll_thread = SimpleNamespace(is_alive=lambda: True)
+    m.app._capture_tick()
+    finish(m)
+    assert m.events[-1][2] == "Background check"
+    m.app.mark_stall()
+    finish(m)
+    assert [e[2] for e in m.events[-2:]] == ["Stall marked", "Stall capture"]
+
+
+@pytest.mark.parametrize("setting", ["adaptive_capture", "low_power_mode"])
+def test_changing_settings_cancels_automatic_capture_and_drops_worker_result(monitor, setting):
+    m = monitor
+    m.app.config["adaptive_capture"] = True
+    for t in (0, 5, 10):
+        heartbeat(m, t, 160)
+    m.app.config[setting] = not m.app.config[setting]
+    finish(m)
+    assert not m.capture.status()
+    assert [e[2] for e in m.events] == ["Automatic capture", "Capture stopped"]

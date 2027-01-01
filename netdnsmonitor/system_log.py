@@ -389,6 +389,7 @@ class LogBuffer:
         # enough to still see the start of an outage you noticed a few minutes
         # late, and a hard bound on a buffer nothing ever flushes to disk.
         self.max_entries = max_entries
+        self.revision = 0
         self._entries: list[dict] = []
         self._seen: set[tuple] = set()
         # One poll can exceed the visible buffer and eviction ring together.
@@ -422,7 +423,9 @@ class LogBuffer:
             self._entries.append(entry)
             added.append(entry)
         # Stable sorting keeps equal-timestamp input order and accepts clock rollback.
-        self._entries.sort(key=lambda entry: entry.get("timestamp", ""))
+        if added:
+            self.revision += 1
+            self._entries.sort(key=lambda entry: entry.get("timestamp", ""))
         self._trim()
         if poll_keys:
             self._previous_poll = poll_keys
@@ -450,6 +453,7 @@ class LogBuffer:
         return sum(1 for entry in self._entries if is_error(entry))
 
     def clear(self):
+        self.revision += 1
         self._entries.clear()
         self._seen.clear()
         self._previous_poll.clear()

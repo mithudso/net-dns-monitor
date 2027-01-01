@@ -7,16 +7,83 @@ events separate from ordinary samples so they cannot break or extend coverage.
 from __future__ import annotations
 
 import hashlib
-from collections import deque
-from dataclasses import astuple, dataclass
+from array import array
+from bisect import bisect_right
+from collections import Counter, defaultdict, deque
+from dataclasses import astuple, dataclass, fields
 from datetime import datetime
+from itertools import pairwise
+from sqlite3 import Connection
 
-from netdnsmonitor.observations import DAY, Log, number
-from netdnsmonitor.service_monitor import _PRESETS, _target
+from netdnsmonitor.observations import DAY, Log, continuous, number
+from netdnsmonitor.service_monitor import _PRESETS, _target, http_reply
 
 PRESETS = {label for label, _ in _PRESETS.values()}
 MAX_EVENTS = 400_000
 STAGES = {"DNS", "TCP", "TLS", "HTTP", "VPN", "Check"}
+_TIMINGS = ("dns_ms", "tcp_ms", "tls_ms", "http_ms")
+_PAUSED = "Paused · VPN unconfirmed"
+# Pre-1.4 events collapsed every neutral result into Unavailable. Do not
+# reinterpret those rows as unmeasured or infer the original HTTP outcome.
+_OUTCOMES = {
+    "Passed": "passed",
+    "Unavailable": "unavailable",
+    _PAUSED: "paused",
+    "Unmeasured": "unmeasured",
+    **{f"{stage} failed{suffix}": "failed" for stage in STAGES for suffix in ("", " · Timed out")},
+    **{f"HTTP failed · {status}": "failed" for status in range(500, 600)},
+    **dict(http_reply(status) for status in range(100, 500) if not 200 <= status < 300),
+}
+
+
+def safe_service_result(result: str) -> str | None:
+    """Reject arbitrary saved text before including a service outcome in an export."""
+    return result if isinstance(result, str) and result in _OUTCOMES else None
+
+
+def _service_result(row: dict) -> str:
+    ok = row.get("ok")
+    if ok is True:
+        return "Passed"
+    stage = row.get("stage")
+    if not isinstance(stage, str) or stage not in STAGES:
+        stage = "Check"
+    status = row.get("status") if stage == "HTTP" else None
+    if ok is False:
+        if type(status) is int and 500 <= status < 600:
+            return f"HTTP failed · {status}"
+        timed_out = (
+            row.get("description") == "Timed out"
+            or "timed out" in str(row.get("summary", "")).lower()
+        )
+        return f"{stage} failed" + (" · Timed out" if timed_out else "")
+    if stage == "VPN":
+        return _PAUSED
+    if type(status) is int and 100 <= status < 500 and not 200 <= status < 300:
+        return http_reply(status)[0]
+    return "Unmeasured"
+
+
+def outcome_summary(counts: dict[str, int]) -> str:
+    labels = {
+        "passed": "passed",
+        "failed": "failed",
+        "redirected": "redirected",
+        "auth": "authentication required",
+        "denied": "access denied",
+        "replied": "other HTTP reply" if counts.get("replied") == 1 else "other HTTP replies",
+        "paused": "paused (VPN unconfirmed)",
+        "unmeasured": "unmeasured",
+        "unavailable": "unavailable",
+    }
+    return " · ".join(f"{counts[key]} {text}" for key, text in labels.items() if counts.get(key))
+
+
+def service_summary(rows: list[dict]) -> str:
+    """Use the same outcome labels in the live panel and saved history."""
+    return (
+        outcome_summary(Counter(_OUTCOMES[_service_result(row)] for row in rows)) or "Unavailable"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,11 +94,41 @@ class Event:
     result: str
     service: str = ""
     elapsed: float | None = None
+    sample_kind: str = "legacy"
+    dns_ms: float | None = None
+    tcp_ms: float | None = None
+    tls_ms: float | None = None
+    http_ms: float | None = None
 
     def describe(self, aliases: dict[str, str]) -> str:
         who = aliases.get(self.service, "Custom service") if self.service else self.name
-        delay = "" if self.elapsed is None else f" · {self.elapsed:g} ms"
-        return f"{who} · {self.result}{delay}"
+        outcome = (
+            (safe_service_result(self.result) or "Unavailable") if self.service else self.result
+        )
+        elapsed = number(self.elapsed)
+        delay = "" if elapsed is None else f" · {elapsed:g} ms"
+        kind = " · Diagnostic" if self.sample_kind == "diagnostic" else ""
+        return f"{who}{kind} · {outcome}{delay}"
+
+
+_COLUMNS = ",".join(f.name for f in fields(Event))
+_ADDITIONS = {"sample_kind": "TEXT NOT NULL DEFAULT 'legacy'", **dict.fromkeys(_TIMINGS, "REAL")}
+
+
+def ensure_timeline(db: Connection) -> None:
+    """Upgrade the private database in place, including on first read after update."""
+    db.execute("""CREATE TABLE IF NOT EXISTS timeline(
+        at REAL, network TEXT, name TEXT, result TEXT, service TEXT, elapsed REAL,
+        sample_kind TEXT NOT NULL DEFAULT 'legacy', dns_ms REAL, tcp_ms REAL, tls_ms REAL, http_ms REAL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS timeline_at ON timeline(at)")
+    if set(_ADDITIONS).difference(r[1] for r in db.execute("PRAGMA table_info(timeline)")):
+        # The history reader and the recorder may both be the first opener.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            present = {r[1] for r in db.execute("PRAGMA table_info(timeline)")}
+            for column, kind in _ADDITIONS.items():
+                if column not in present:
+                    db.execute(f"ALTER TABLE timeline ADD COLUMN {column} {kind}")
 
 
 def service_ids(items: list[str]) -> dict[str, str]:
@@ -66,34 +163,105 @@ def _stamp(at: float) -> str:
 
 
 def transitions(
-    events: list[Event], aliases: dict[str, str], *, short=False
+    events: list[Event],
+    aliases: dict[str, str],
+    *,
+    short: bool = False,
+    switch_times: list[float] | None = None,
 ) -> list[tuple[float, str]]:
+    """Recovery requires a failed reading in the same uninterrupted network visit."""
     previous = {}
-    missing = set()
     result = []
+    switches = sorted(switch_times or ())
+    segment = None
     for item in events:
+        current = item.network, bisect_right(switches, item.at)
+        if current != segment:
+            previous.clear()
+            segment = current
         if not item.service:
             result.append((item.at, item.describe(aliases)))
             continue
-        key = item.network, item.service
+        key = item.service, item.sample_kind
         last = previous.get(key)
-        if item.result == "Unavailable":
-            if not short and key not in missing:
-                result.append((item.at, item.describe(aliases)))
-            missing.add(key)
-            continue
-        missing.discard(key)
         previous[key] = item.result
         if last == item.result:
             continue
         if item.result == "Passed":
-            if last is None:
+            if not item.network or _OUTCOMES.get(last) != "failed":
                 continue
-            text = aliases.get(item.service, "Custom service") + " · Responding again"
+            text = aliases.get(item.service, "Custom service")
+            if item.sample_kind == "diagnostic":
+                text += " · Diagnostic"
+            text += " · Responding again"
+        elif short and item.result in ("Unavailable", "Unmeasured"):
+            continue
         else:
             text = item.describe(aliases)
         result.append((item.at, text))
     return result
+
+
+class _Hourly:
+    """Seven days of elapsed response times. A zero reading is a measurement."""
+
+    def __init__(self):
+        self.totals = [0.0] * 168
+        self.counts = [0] * 168
+
+    def add(self, bucket: int, ms: float) -> None:
+        if 0 <= bucket < 168:
+            self.totals[167 - bucket] += ms
+            self.counts[167 - bucket] += 1
+
+    def means(self) -> list[float | None]:
+        return [total / n if n else None for total, n in zip(self.totals, self.counts, strict=True)]
+
+
+def _distribution(samples: array) -> dict:
+    """Exact median and nearest-rank p95 across measurements, never hourly means."""
+    values = sorted(samples)
+    n = len(values)
+    return {
+        "count": n,
+        "median": (values[(n - 1) // 2] + values[n // 2]) / 2,
+        "p95": values[n - 1 - n // 20],
+    }
+
+
+class _ServiceGroup:
+    def __init__(self):
+        self.counts = Counter()
+        self.points = _Hourly()
+        # Packed doubles use about 16 MiB for five measurements per sample
+        # at the full 400,000 event limit. Only summaries go back to AppKit.
+        self.timings = defaultdict(lambda: array("d"))
+
+    def add(self, outcome: str, bucket: int, elapsed: float | None, stages: list) -> None:
+        self.counts[outcome] += 1
+        if outcome in ("paused", "unavailable"):
+            return
+        # A TCP refusal has no response time, but the preceding DNS lookup
+        # still completed. A 5xx response is timed even though the check failed.
+        for key, value in zip(_TIMINGS, stages, strict=True):
+            measured = number(value)
+            if measured is not None:
+                self.timings[key].append(measured)
+        if (
+            elapsed is None
+            or outcome == "unmeasured"
+            or (outcome == "failed" and number(stages[-1]) is None)
+        ):
+            return
+        self.points.add(bucket, elapsed)
+        self.timings["elapsed"].append(elapsed)
+
+    def summary(self) -> dict:
+        return {
+            "counts": dict(self.counts),
+            "points": self.points.means(),
+            "timings": {key: _distribution(values) for key, values in self.timings.items()},
+        }
 
 
 class Timeline:
@@ -101,7 +269,7 @@ class Timeline:
         self.log = log
         self.recent: deque[Event] = deque(maxlen=8192)
         self.waiting: deque[Event] = deque(maxlen=1024)
-        self.streaks: dict[str, tuple[int, float]] = {}
+        self.streaks: dict[str, tuple[int, float, str | None]] = {}
         self._trim = None
         self.revision = 0
 
@@ -124,36 +292,43 @@ class Timeline:
         notices = []
         self.streaks = {k: v for k, v in self.streaks.items() if k in aliases}
         for token, row in zip(aliases, rows, strict=False):
-            stage = row.get("stage")
             ok = row.get("ok")
-            result = (
-                "Unavailable"
-                if ok is None
-                else "Passed"
-                if ok
-                else f"{stage if stage in STAGES else 'Check'} failed"
+            result = _service_result(row)
+            elapsed = None if result in (_PAUSED, "Unmeasured") else number(row.get("elapsed_ms"))
+            self.add(
+                Event(
+                    at,
+                    network,
+                    "Service",
+                    result,
+                    token,
+                    elapsed,
+                    "diagnostic" if extra else "regular",
+                    *(None if result == _PAUSED else number(row.get(key)) for key in _TIMINGS),
+                )
             )
-            if ok is False and (
-                row.get("description") == "Timed out"
-                or "timed out" in str(row.get("summary", "")).lower()
-            ):
-                result += " · Timed out"
-            elapsed = number(row.get("elapsed_ms"))
-            self.add(Event(at, network, "Service", result, token, elapsed))
             if extra:
                 continue
-            n, prior = self.streaks.get(token, (0, 0))
+            n, prior, prior_network = self.streaks.get(token, (0, 0, None))
             title = aliases[token]
-            if not 0 < at - prior <= 1.6 * cadence:
+            if not network or network != prior_network or not 0 < at - prior <= 1.6 * cadence:
                 n = 0
             if ok is True and n >= 2:
                 notices.append(f"{title} responded again.")
             elif ok is False and n == 1:
                 notices.append(f"{title} failed two checks. Open History for details.")
-            self.streaks[token] = (n + 1 if ok is False else 0, at)
+            self.streaks[token] = (n + 1 if ok is False else 0, at, network)
         return notices
 
-    def recap(self, now: float, network: str | None, aliases: dict[str, str], *, start=None) -> str:
+    def recap(
+        self,
+        now: float,
+        network: str | None,
+        aliases: dict[str, str],
+        *,
+        start=None,
+        switch_times: list[float] | None = None,
+    ) -> str:
         start = now - 300 if start is None else start
         recent = [
             e
@@ -173,7 +348,11 @@ class Timeline:
                 probes = [e]
             elif e.result == "Address passed · DNS passed" and len(probes) == 1:
                 probes.append(e)
-        changes = transitions(events, aliases, short=True)
+        switches = [
+            *(switch_times or []),
+            *(e.at for e in self.recent if start <= e.at <= now and e.network != network),
+        ]
+        changes = transitions(events, aliases, short=True, switch_times=switches)
         visible = sorted(changes[-24:] + [(e.at, e.describe(aliases)) for e in probes])
         return "\n".join(f"{datetime.fromtimestamp(t):%H:%M:%S} · {s}" for t, s in visible)
 
@@ -182,15 +361,16 @@ class Timeline:
             return []
         trim = self._trim is None or abs(now - self._trim) >= 3600
         with self.log._db() as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS timeline(
-                at REAL, network TEXT, name TEXT, result TEXT, service TEXT, elapsed REAL)""")
-            db.execute("CREATE INDEX IF NOT EXISTS timeline_at ON timeline(at)")
-            db.executemany("INSERT INTO timeline VALUES(?,?,?,?,?,?)", [astuple(e) for e in batch])
+            ensure_timeline(db)
+            db.executemany(
+                f"INSERT INTO timeline({_COLUMNS}) VALUES({','.join('?' for _ in fields(Event))})",
+                (astuple(e) for e in batch),
+            )
             if trim:
                 db.execute("DELETE FROM timeline WHERE at<? OR at>?", (now - 30 * DAY, now + 60))
                 db.execute(
                     """DELETE FROM timeline WHERE rowid IN (
-                    SELECT rowid FROM timeline ORDER BY at DESC LIMIT -1 OFFSET ?)""",
+                    SELECT rowid FROM timeline ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)""",
                     (MAX_EVENTS,),
                 )
             result = []
@@ -198,12 +378,12 @@ class Timeline:
                 result = [
                     Event(*row)
                     for row in db.execute(
-                        """SELECT at,network,name,result,service,elapsed FROM (
-                            SELECT *, lag(result) OVER (
-                                PARTITION BY network,service ORDER BY at
+                        f"""SELECT {_COLUMNS} FROM (
+                            SELECT *, rowid AS seq, lag(result) OVER (
+                                PARTITION BY network,service,sample_kind ORDER BY at,rowid
                             ) AS prior FROM timeline WHERE at BETWEEN ? AND ?
                         ) WHERE service='' OR result IS NOT prior OR at>=?
-                        ORDER BY at DESC LIMIT 8192""",
+                        ORDER BY at DESC, seq DESC LIMIT 8192""",
                         (now - 30 * DAY, now, now - 360),
                     )
                 ]
@@ -220,35 +400,41 @@ class Timeline:
         self.revision += 1
 
     def service_stats(self, now: float, network: str | None, aliases: dict[str, str]) -> dict:
-        """Aggregate in SQLite. Only a fixed number of hourly points reach AppKit."""
+        """Compute weekly summaries off the main thread for the selected network."""
         if not aliases or not self.log.path.exists():
             return {}
-        query = """SELECT service, CAST((?-at)/3600 AS INTEGER), count(*),
-            sum(result='Passed'), sum(result='Unavailable'),
-            avg(CASE WHEN result='Passed' THEN elapsed END)
-            FROM timeline WHERE at>? AND at<=?"""
-        params = [now, now - 7 * DAY, now]
+        query = f"""SELECT service, sample_kind, CAST((?-at)/3600 AS INTEGER),
+            result, elapsed, dns_ms, tcp_ms, tls_ms, http_ms
+            FROM timeline WHERE at>? AND at<=? AND service IN ({",".join("?" for _ in aliases)})"""
+        params = [now, now - 7 * DAY, now, *aliases]
         if network is not None:
             query += " AND network=?"
             params.append(network)
-        query += " GROUP BY 1,2"
+        groups = defaultdict(lambda: defaultdict(_ServiceGroup))
+        successes = defaultdict(_Hourly)
         with self.log._db() as db:
-            if not db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='timeline'"
-            ).fetchone():
-                return {}
-            stats = {}
-            for token, bucket, count, passed, unknown, avg in db.execute(query, params):
-                if token not in aliases:
-                    continue
-                row = stats.setdefault(
-                    token, dict(passed=0, total=0, unknown=0, points=[None] * 168)
-                )
-                row["passed"] += passed
-                row["total"] += count - unknown
-                row["unknown"] += unknown
-                if 0 <= bucket < 168:
-                    row["points"][167 - bucket] = avg
+            ensure_timeline(db)
+            for token, kind, bucket, result, elapsed, *stages in db.execute(query, params):
+                if kind not in ("regular", "diagnostic"):
+                    kind = "legacy"
+                outcome = _OUTCOMES.get(result, "unavailable")
+                elapsed = number(elapsed)
+                groups[token][kind].add(outcome, bucket, elapsed, stages)
+                if outcome == "passed" and elapsed is not None:
+                    successes[token].add(bucket, elapsed)
+        stats = {}
+        for token, by_kind in groups.items():
+            # Preserve the old totals and successful-only hourly means for
+            # callers that do not yet distinguish the three sampling modes.
+            counts = sum((group.counts for group in by_kind.values()), Counter())
+            total = counts["passed"] + counts["failed"]
+            stats[token] = {
+                "passed": counts["passed"],
+                "total": total,
+                "unknown": counts.total() - total,
+                "points": successes[token].means(),
+                "groups": {kind: group.summary() for kind, group in by_kind.items()},
+            }
         return stats
 
 
@@ -266,7 +452,8 @@ def describe_history(
         if network is not None and r.get("network") != network:
             previous = None
             continue
-        state = r.get("status", "unknown")
+        status = r.get("status", "unknown")
+        state = (r.get("network"), status)
         event = r.get("event") or ""
         if state != previous or event or r.get("risk"):
             name = {
@@ -277,17 +464,29 @@ def describe_history(
                 "unknown": "No confirmed result",
                 "sleep": "Asleep",
                 "ping": "Ping loss only",
-            }.get(state, "No reading")
+            }.get(status, "No reading")
             line = " · ".join(filter(None, (name, event, r.get("risk"))))
             if "at" in r:
                 entries.append((r["at"], r.get("network"), line))
         previous = state
+    switches = [
+        r["at"]
+        for prev, r in pairwise(rows)
+        if "at" in r
+        and (
+            prev.get("network") != r.get("network")
+            or ("at" in prev and "status" in prev and "status" in r and not continuous(prev, r))
+        )
+    ]
+    switches += [r.at for prev, r in pairwise(events) if prev.network != r.network]
     streams: dict[str | None, list[Event]] = {}
     for e in events:
         if network is None or e.network == network:
             streams.setdefault(e.network, []).append(e)
     for key, stream in streams.items():
-        entries.extend((t, key, line) for t, line in transitions(stream, aliases))
+        entries.extend(
+            (t, key, line) for t, line in transitions(stream, aliases, switch_times=switches)
+        )
     return [
         (at, f"{_stamp(at)} · {labels.get(key, 'Unidentified')} · {line}")
         for at, key, line in sorted(entries, key=lambda x: x[0])

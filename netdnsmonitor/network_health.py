@@ -133,6 +133,11 @@ def wifi_advice(rows, network):
 def _summary(group, span):
     count = group.counts["incidents"]
     covered = group.durations["covered"]
+    if not group.counts["identified"] and not covered:
+        return (
+            f"reliability unavailable · {group.counts['unidentified']} unidentified checks · "
+            f"median latency {group.latency} · interruption count and coverage unavailable"
+        )
     return (
         f"{group.uptime} · {count} interruption{'s' if count != 1 else ''} · "
         f"{group.durations['down'] / 60:,.1f} min down · median latency {group.latency} · "

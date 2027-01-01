@@ -174,7 +174,10 @@ def _describe(record, reports, started, ended, now):
             }[kind]
             local.append(label + " · " + _event(event))
     label = layer or detector
-    recovery = f"Recovered {_stamp(ended)}" if ended else "Ongoing"
+    if ended and record.get("recovery_unconfirmed") is True:
+        recovery = f"Network changed {_stamp(ended)} · Recovery unconfirmed"
+    else:
+        recovery = f"Recovered {_stamp(ended)}" if ended else "Ongoing"
     facts = [
         f"{_stamp(started)} · {label} · {_duration((ended or now) - started)}",
         f"{recovery} · {steps} actions · {peers} peer observations",
@@ -291,7 +294,7 @@ def summarize(
         if not all(term in folded for term in terms):
             continue
         counts[label] += 1
-        recovered += int(ended is not None)
+        recovered += int(ended is not None and record.get("recovery_unconfirmed") is not True)
         rows.append((started, local))
         previews.append((started, safe))
         if record.get("trigger_detector") != "ping" or any(

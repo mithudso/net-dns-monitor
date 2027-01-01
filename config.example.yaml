@@ -20,6 +20,8 @@ dns_controls: ["www.apple.com", "www.microsoft.com"]
 service_checks: []
 service_alerts: false   # Local notifications for configured services only.
 weekly_reports: true   # Automatically save weekly summaries on this Mac.
+adaptive_capture: false   # Recheck for one minute after sustained ping problems.
+low_power_mode: false   # Pause automatic captures and reduce optional performance checks.
 peer_discovery_enabled: false
 recovery_mode: "observe"
 profile_label: ""

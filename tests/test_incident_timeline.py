@@ -403,3 +403,272 @@ def test_delayed_alert_and_supplemental_recovery(app):
     recap = timeline.recap(130, HOME, {})
     assert recap.index("Address failed") < recap.index("Address passed")
     assert recap.count("Address passed") == 1
+
+
+@pytest.mark.parametrize("opening", ["Stall marked", "Automatic capture"])
+def test_selected_capture_survives_restart_rollover_and_exports_reviewed_pdf(
+    app, tmp_path, opening
+):
+    from netdnsmonitor import isp_pdf
+
+    controller = app.reliability
+    monitor = controller.activity
+    at = time.time() - 7200
+    app._dashboard.select_overview = lambda: pytest.fail("Capture changed the current tab")
+    old = dict(reading(at - 301), rtt_ms=7111)
+    last = dict(reading(at + 60), rtt_ms=44, event="private.example")
+    monitor.log.append([old, reading(at - 300, down=True), reading(at - 270), last])
+    alias = next(iter(incident_timeline.service_ids(["teams"])))
+    monitor.timeline.add(incident_timeline.Event(at - 290, HOME, "Service", "TCP failed", alias))
+    monitor.timeline.add(incident_timeline.Event(at - 260, HOME, "Service", "Passed", alias))
+    monitor.timeline.add(
+        incident_timeline.Event(at - 110, HOME, "Service", "private.example", alias)
+    )
+    monitor.capture(app, at, None, opening, 5)
+    controller.drain(app)
+    for offset, key, latency in [
+        (-300, HOME, 17),
+        (60, HOME, 42),
+        (61, HOME, 8123),
+        (0, HOTSPOT, 9234),
+    ]:
+        app.history.samples.append(
+            dict(
+                at=datetime.fromtimestamp(at + offset, UTC).isoformat(),
+                network=key,
+                rtt_ms=latency,
+                private="secret.example",
+            )
+        )
+    monitor.timeline.add(
+        incident_timeline.observer_event(
+            at + 55, HOME, {"dns_ok": False, "external_reachable": True}, "Stall capture"
+        )
+    )
+    monitor.capture(app, at + 60.3, None, "Capture complete", 5)
+    controller.drain(app)
+    assert "secret.example" not in monitor.log.path.read_bytes().decode("latin-1")
+    with monitor.log._db() as db, db:
+        db.execute("DELETE FROM timeline")
+        db.execute("DELETE FROM samples")
+    controller.activity = activity.Activity(monitor.log.path.parent)
+    controller.activity.labels = {HOME: "Private Wi-Fi"}
+    app.history.samples.clear()
+    app.profiles.key = HOTSPOT
+    dashboard = app._dashboard
+    controller.handle(app, "history_refresh")
+    controller.drain(app)
+    [(marker, title)] = dashboard.view["captures"]
+    assert marker == at and opening in title
+    dashboard.filters = ("", "day", None, marker)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    replay = dashboard.view["history"]
+    assert "Teams" in replay and "Responding again" in replay
+    text = dashboard.view["preview"]
+    assert "3 routine readings" in text and "2 heartbeats" in text
+    assert "17–44 ms" in text and "30 s measured downtime" in text
+    assert "Checks passed again" in text and "Address passed · DNS failed" in text
+    assert all(
+        word in text
+        for word in (
+            "Symptoms",
+            "Timeline",
+            "Evidence",
+            "Recovery",
+            "Next step",
+            "Capture complete",
+        )
+    )
+    assert all(
+        word not in text
+        for word in (
+            "7111",
+            "8123",
+            "9234",
+            "Private Wi-Fi",
+            "Teams",
+            "private.example",
+            "secret.example",
+            HOME,
+            HOTSPOT,
+            alias,
+        )
+    )
+    writes = []
+    controller._start = lambda name, worker, *args: writes.append(worker())
+    dashboard.filters = ("", "day", None, marker + 1)
+    controller.handle(app, "export_pdf")
+    assert not writes
+    dashboard.filters = ("", "day", None, marker)
+    controller.handle(app, "export_pdf")
+    assert len(writes) == 1
+    assert writes[0].parent == tmp_path / "reports"
+    assert writes[0].read_bytes() == isp_pdf.render(text)
+
+
+def test_switched_network_stops_capture_without_reassigning_failure_or_recovery(app):
+    controller = app.reliability
+    at = time.time() - 90
+    monitor = controller.activity
+    monitor.log.append(
+        [
+            reading(at - 20, down=True),
+            reading(at - 10, HOTSPOT),
+            reading(at + 10, HOTSPOT),
+            reading(at + 20),
+        ]
+    )
+    monitor.capture(app, at, None, "Stall marked", 5)
+    controller.drain(app)
+    app.profiles.key = HOTSPOT
+    monitor.capture(app, at + 21, None, "Capture stopped", 5)
+    controller.drain(app)
+    assert monitor.timeline.recent[-1].network == HOME
+    app._dashboard.filters = ("", "day", HOME, at)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    text = app._dashboard.view["preview"]
+    assert "20 s on other networks" in text and "0 s measured downtime" in text
+    assert "Capture stopped" in text and "Recovery unconfirmed" in text
+    assert "1234" not in text and "passed again" not in text
+    app._dashboard.filters = ("", "day", HOTSPOT, at)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    assert not app._dashboard.view["preview"] and not controller.review
+    assert not app._dashboard.view["captures"]
+
+
+@pytest.mark.parametrize("network", [HOME, None])
+def test_replay_selects_confirmed_interruption_and_respects_missing_identity(app, network):
+    at = time.time() - 120
+    controller = app.reliability
+    controller.activity.log.append(
+        [
+            reading(at, network, down=True),
+            reading(at + 30, network, down=True),
+            reading(at + 60, network),
+        ]
+    )
+    app._dashboard.filters = ("", "day", None, at)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    text = app._dashboard.view["preview"]
+    if network:
+        assert len(app._dashboard.view["captures"]) == 1
+        assert "60 s measured downtime" in text and "Checks passed again" in text
+    else:
+        assert len(app._dashboard.view["captures"]) == 1
+        assert "Unidentified network" in text and "downtime unavailable" in text
+        assert "2 routine readings" in text and "s measured" not in text
+        assert "passed again" not in text and "Recovery unconfirmed" in text
+
+
+def test_rolling_recap_and_repair_comparison_keep_network_evidence_separate(app):
+    from netdnsmonitor import replay
+
+    at = time.time() - 60
+    monitor = app.reliability.activity
+    monitor._chart = [
+        reading(at, HOME, down=True),
+        reading(at + 10, HOTSPOT, down=True),
+        dict(reading(at + 20), event="Repair · attempted"),
+        reading(at + 30),
+    ]
+    app.history.samples = [
+        dict(
+            at=datetime.fromtimestamp(at, UTC).isoformat(), network=HOTSPOT, down=True, loss_pct=99
+        ),
+        dict(at=datetime.fromtimestamp(at, UTC).isoformat(), down=True, loss_pct=98),
+    ]
+    monitor.explain(app)
+    assert "1 failed check" in monitor.recap and "0 heartbeats" in monitor.recap
+    assert "1234" not in monitor.recap and "Checks passed again" not in monitor.recap
+    assert "Need measured checks" in replay.compare(monitor._chart)
+    assert "Checks passed again" not in replay.recap(
+        [reading(at, None, down=True), reading(at + 30, None)], [], at + 60
+    )
+    assert "Checks passed again" not in replay.recap(
+        [reading(at, down=True), reading(at + 55)], [], at + 60
+    )
+
+
+def test_low_power_limits_only_scheduled_performance_samples(app, monkeypatch):
+    from netdnsmonitor import reliability
+
+    controller = app.reliability
+    now = 10
+    monkeypatch.setattr(reliability, "time", SimpleNamespace(monotonic=lambda: now))
+    samples, polls = [], []
+    controller._sample = lambda owner: samples.append(now) or True
+    controller.activity.poll = lambda *_: polls.append(now)
+    app.config.update(low_power_mode=True, performance_enabled=True, deferred_analysis=False)
+    app.ping_stats = {}
+    for when in (10, 100, 200):
+        now = when
+        controller.poll(app)
+    controller.handle(app, "performance_check")
+    now = 310
+    controller.poll(app)
+    app.profiles.key = HOTSPOT
+    now += 30
+    controller.poll(app)
+    app.config["low_power_mode"] = False
+    now += 30
+    controller.poll(app)
+    assert samples == [10, 200, 310, 340, 370]
+    assert polls == [10, 100, 200, 310, 340, 370]
+
+
+def test_single_interruption_keeps_late_recovery_and_excludes_neighboring_interruptions(app):
+    controller = app.reliability
+    at = time.time() - 240
+    rows = [
+        dict(reading(at - 60, down=True), rtt_ms=7111),
+        reading(at - 30),
+        *(reading(at + sec, down=True) for sec in (0, 30, 60, 90)),
+        reading(at + 120),
+        dict(reading(at + 150, down=True), rtt_ms=8123),
+    ]
+    controller.activity.log.append(rows)
+    app._dashboard.filters = ("", "day", HOME, at)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    text = app._dashboard.view["preview"]
+    assert len(app._dashboard.view["captures"]) == 3
+    assert "120 s measured downtime" in text and "Checks passed again" in text
+    assert "7111" not in text and "8123" not in text
+
+
+def test_unidentified_network_keeps_checks_without_estimating_incidents_or_downtime(app):
+    from netdnsmonitor import network_health
+
+    at = time.time() - 120
+    rows = [reading(at + i, None, down=True) for i in (0, 30, 60)]
+    report = observations.coverage_report(rows, at + 90, 1)
+    week = network_health.weekly_report(rows, at + 90)
+    assert "address 3" in report and "Monitoring coverage unavailable" in report
+    assert "Confirmed interruptions" not in report and "measured downtime" not in report
+    assert "3 unidentified checks" in week and "3 interruptions" not in week
+    assert "count and coverage unavailable" in week
+
+    controller = app.reliability
+    monitor = controller.activity
+    app.profiles.key = None
+    monitor.log.append(rows)
+    monitor.capture(app, at, None, "Stall marked", 5)
+    controller.drain(app)
+    stamp = datetime.fromtimestamp(at, UTC).isoformat()
+    app.history.samples = [
+        dict(at=stamp, network=None, rtt_ms=87),
+        dict(at=stamp, network=HOME, rtt_ms=9555),
+        dict(at=stamp, rtt_ms=8666),
+    ]
+    monitor.capture(app, at + 60, None, "Capture complete", 5)
+    controller.drain(app)
+    app._dashboard.filters = ("", "day", None, at)
+    controller.handle(app, "history_preview")
+    controller.drain(app)
+    text = app._dashboard.view["preview"]
+    assert "87 ms" in text and "9555" not in text and "8666" not in text
+    assert "downtime unavailable" in text and "Unidentified network" in text

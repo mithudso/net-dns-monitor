@@ -1,4 +1,4 @@
-"""Read-only checks while a diagnosis is busy or someone marks a stall."""
+"""Read-only checks during slow diagnoses, marked stalls or sustained ping problems."""
 
 from __future__ import annotations
 
@@ -6,11 +6,15 @@ import math
 import queue
 import threading
 import time
+from collections import deque
+from itertools import pairwise
 
+from netdnsmonitor.observations import number
 from netdnsmonitor.prober import _lookup
 
 DURATION = 60
 INTERVAL = 5
+COOLDOWN = 15 * 60
 FIELDS = ("external_reachable", "internal_reachable", "dns_ok", "dns_ms")
 
 
@@ -46,6 +50,64 @@ def _current(app, context):
     )
 
 
+def _enabled(app) -> bool:
+    return app.config.get("adaptive_capture") is True and not app.config.get("low_power_mode")
+
+
+class _HeartbeatWindow:
+    """Use individual replies. Rolling loss can include one miss for many ticks."""
+
+    def __init__(self):
+        self._samples: deque[float | None] = deque(maxlen=4)
+        self._at: float | None = None
+        self._context = None
+
+    def reset(self) -> None:
+        self._samples.clear()
+        self._context = None
+
+    def observe(self, app, wall: float) -> str:
+        context = _context(app)
+        ping = app.ping_stats
+        at = number(ping.get("at"), high=1e12)
+        max_gap = 1.8 * app.config["ping_interval_seconds"]
+        if (
+            at is None
+            or not 0 <= wall - at <= max_gap
+            or at < app.reliability.activity.last_wake
+            or app._peer_profile != context[1]
+        ):
+            self.reset()
+            return ""
+        if self._context != context:
+            self.reset()
+            self._context = context
+        if self._at == at:
+            return ""
+        if self._at is not None and not 0 < at - self._at <= max_gap:
+            self._samples.clear()
+        self._at = at
+        rtt = number(ping.get("rtt_ms"))
+        if ping.get("reply") is False:
+            self._samples.append(None)
+        elif ping.get("reply") is True and rtt is not None:
+            self._samples.append(rtt)
+        else:
+            # A failed hostname lookup or missing timing gives no path evidence.
+            self._samples.clear()
+        values = list(self._samples)
+        if len(values) >= 3:
+            if values[-3:].count(None) >= 2:
+                return "Repeated missed pings"
+            if all(v is not None and v >= 150 for v in values[-3:]):
+                return "Sustained high latency"
+        if len(values) == 4 and all(
+            a is not None and b is not None and abs(a - b) >= 40 for a, b in pairwise(values)
+        ):
+            return "Uneven ping times"
+        return ""
+
+
 class Capture:
     """One outstanding observation, with all scheduling and delivery on the UI thread."""
 
@@ -57,32 +119,45 @@ class Capture:
         self._until = None
         self._context = None
         self._next = 0
+        self._automatic = False
+        self._window = _HeartbeatWindow()
+        self._allowed_at = 0
 
     def status(self):
         if self._until is None:
             return ""
         left = max(0, math.ceil(self._until - self._clock()))
-        return f"Capturing connectivity · {left} s left"
+        label = "Automatic capture" if self._automatic else "Capturing connectivity"
+        return f"{label} · {left} s left"
 
     def mark(self, app):
         if self._until is not None:
             return
+        if self._begin(app, self._clock()):
+            self.tick(app)
+
+    def _begin(self, app, started: float, reason: str = "") -> bool:
         context = _context(app)
         if not _current(app, context):
             app.reliability.message = "Waiting for a current network check."
-            return
-        started = self._clock()
-        app.reliability.activity.capture(app, self._wall(), None, "Stall marked", INTERVAL)
+            self._window.reset()
+            return False
+        event = "Automatic capture" if reason else "Stall marked"
+        app.reliability.activity.capture(app, self._wall(), None, event, INTERVAL)
+        self._window.reset()
+        self._automatic = bool(reason)
+        self._allowed_at = started + COOLDOWN
         self._context = context
         self._next = started
         self._until = started + DURATION
-        app.reliability.message = "Stall marked. Checking connectivity for one minute."
-        self.tick(app)
+        app.reliability.message = f"{reason or event}. Checking connectivity for one minute."
+        return True
 
     def tick(self, app):
         now = self._clock()
         activity = app.reliability.activity
-        interrupted = self._until is not None and not _current(app, self._context)
+        disabled = self._automatic and not _enabled(app)
+        interrupted = self._until is not None and (disabled or not _current(app, self._context))
         if self._thread is not None and not self._thread.is_alive():
             started, at, context, until, interval, probe = self._results.get_nowait()
             self._thread = None
@@ -97,15 +172,25 @@ class Capture:
 
         if self._until is not None and (interrupted or now >= self._until):
             self._until = self._context = None
+            self._automatic = False
             event = "Capture stopped" if interrupted else "Capture complete"
             app.reliability.message = (
-                "Capture stopped because the network or sleep state changed."
+                "Automatic capture stopped in Settings."
+                if disabled
+                else "Capture stopped because the network or sleep state changed."
                 if interrupted
-                else "Capture complete. See What just happened? for recent checks."
+                else "Capture complete. Open History to replay it."
             )
             activity.capture(app, self._wall(), None, event, INTERVAL)
             return
 
+        if self._until is None:
+            if activity.awake and _enabled(app) and now >= self._allowed_at:
+                reason = self._window.observe(app, self._wall())
+                if reason:
+                    self._begin(app, now, reason)
+            else:
+                self._window.reset()
         if not activity.awake or self._thread is not None or now < self._next:
             return
         interval = INTERVAL

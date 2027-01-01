@@ -19,6 +19,10 @@ class FlapGate:
         # is incremented before the comparison, so 0 already behaved like 1.
         self.failure_threshold = max(1, int(failure_threshold))
         self.success_threshold = max(1, int(success_threshold))
+        self.reset()
+
+    def reset(self) -> None:
+        """Start an independent observation with the same debounce thresholds."""
         self.state = "healthy"
         self.consecutive_failures = 0
         self.consecutive_successes = 0

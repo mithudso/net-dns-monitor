@@ -31,6 +31,8 @@ SETTING_TIPS = {
     "recovery_notifications": "Send one recovery notice for a declared incident after healthy checks return.",
     "peer_require_auth": "Require signed LAN messages. Set the same peer key on each Mac in Credentials. A saved key also enables this. Needs a restart.",
     "performance_enabled": "Learn a local baseline for this connection and show sustained degradation.",
+    "adaptive_capture": "After repeated slow, uneven or missed pings, recheck configured connectivity and eligible services every 5 seconds for one minute. Read-only, at most once per 15 minutes.",
+    "low_power_mode": "Pause automatic captures and space routine performance measurements at least five minutes apart. Outage checks and manual captures stay available.",
     "performance_active_probes": "With performance enabled, check DNS latency, IPv4, IPv6 and Apple's captive portal endpoint.",
     "performance_sensitivity": "Choose 0.5 to 2.0. Higher values warn sooner.",
     "performance_baseline_rtt": "Compare latency with recent samples for this network.",
@@ -159,7 +161,7 @@ SETTING_TIPS = {
 GROUP_TIPS = {
     "Application monitoring": "Choose individual services to check and local alerts. Results describe connectivity only.",
     "Recovery and alerts": "Configure recovery and alerts.",
-    "Performance intelligence": "Configure performance intelligence.",
+    "Performance intelligence": "Choose performance measurements, automatic capture and power usage.",
     "Analysis and updates": "Configure analysis and updates.",
     "Ping heartbeat": "The fast, cheap check that runs every few seconds.",
     "Incident detection": "The slower check that decides whether an incident has started.",

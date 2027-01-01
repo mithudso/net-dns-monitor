@@ -4,13 +4,23 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
+**Version 1.4** adds readiness estimates for calls, games, browsing and remote
+work. Expand **Show reasoning** to see the observations behind a diagnosis,
+its confidence and what could contradict it. **Installation health** identifies
+the running copy, its version and its startup configuration.
+
 When a call freezes, choose **I'm having a problem** from the menu or
 **Overview**. The monitor marks the preceding five minutes and runs extra
 read-only checks for one minute. **What just happened?** shows recent
 failures and recoveries even if your application has started working again.
 
+To reopen a saved capture or interruption, choose **Review incidents** and
+select it under **Incidents and reports**. Choose **Preview** to inspect
+the redacted text, then **Save PDF** for just that incident.
+
 In **History**, use **Timeline** to line up symptoms, **Apps** for endpoint
-response times, **Networks** for reliability and **Weekly** for changes.
+response times by stage, **Networks** for reliability and repair follow-up,
+and **Weekly** for changes.
 Choose the connection you want to report on before exporting to your provider.
 
 Open **Overview** to see what failed, when the last measurement arrived and
@@ -261,9 +271,10 @@ Honest limits, same shape as the escalation caveat above:
 - These channels need working connectivity, so they cannot fire during a
   genuine full outage -- only during partial degradation. The on-disk report
   is written either way.
-- Notifications fire on incident *onset* only. Recovery produces no report
-  (see `status.py`), so there is no "back to normal" message; the menu bar
-  icon is the recovery signal.
+- Slack and email fire on incident onset only. On this Mac, native
+  notifications for a ping warning, confirmed interruption and optional
+  recovery reuse a single identifier for that episode. The OS controls
+  banner presentation. The scripting fallback cannot replace a banner.
 - Send timeouts are short (`notify_timeout_seconds`, default 5s). The send runs on
   a worker thread, so a slow channel does not freeze the menu bar or the heartbeat.
 - A delivery failure is recorded and swallowed, never raised: a Slack outage

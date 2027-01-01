@@ -268,3 +268,45 @@ def test_the_test_suite_stub_keeps_the_real_loader_unreachable():
     """conftest swaps the loader and bundle probe; this proves the swap is live."""
     assert user_notify.load_backend() is None
     assert user_notify._main_bundle() == (None, None)
+
+
+def test_only_latest_incident_update_survives_authorization_prompt():
+    backend = FakeBackend()
+    for body, identifier in (
+        ("Ping", "incident-A"),
+        ("Other", None),
+        ("DNS", "incident-A"),
+        ("Separate", "incident-B"),
+        ("Recovered", "incident-A"),
+    ):
+        assert (
+            user_notify.post(
+                "Monitor",
+                "",
+                body,
+                backend_fn=lambda: backend,
+                bundle_fn=lambda: APP_BUNDLE,
+                identifier=identifier,
+            )
+            == user_notify.STATUS_QUEUED
+        )
+    backend.auth_handler(True, None)
+    assert backend.auth_requests == 1
+    assert [row[2] for row in backend.delivered] == ["Other", "Separate", "Recovered"]
+    assert [row[3] for row in backend.delivered[1:]] == ["incident-B", "incident-A"]
+
+
+def test_successive_native_requests_reuse_the_episode_identifier():
+    backend = FakeBackend()
+    for body in ("Missed reply", "Confirmed", "Recovered"):
+        user_notify.post(
+            "Monitor",
+            "",
+            body,
+            backend_fn=lambda: backend,
+            bundle_fn=lambda: APP_BUNDLE,
+            identifier="incident-A",
+        )
+        if len(backend.delivered) == 0:
+            backend.auth_handler(True, None)
+    assert [row[3] for row in backend.delivered] == ["incident-A"] * 3

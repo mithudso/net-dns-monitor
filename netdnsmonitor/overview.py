@@ -71,6 +71,7 @@ def _host_class():
 
         def controlTextDidChange_(self, notification):
             if (pages := self.pages()) is not None:
+                pages.replay.selectItemAtIndex_(0)
                 pages.filters_changed()
 
     return NDMOverviewHost
@@ -221,6 +222,31 @@ class DashboardPages:
 
     def _build_summary(self, text_view):
         p = self.overview
+        self.current_title = self._label(p, "Current status", 17, strong=True)
+        self.power = self._label(p, "", 13, muted=True)
+        self.readiness = [self._label(p, "", 14, strong=True) for _ in range(4)]
+        self.rating_detail = self._label(p, "", 13)
+        self.rating_detail.setHidden_(True)
+        self._button(
+            p,
+            "toggle_readiness",
+            "Show estimates",
+            "Explain the four network readiness estimates and their limits.",
+        )
+        self.installation = self._label(p, "", 14)
+        self._button(
+            p,
+            "installation_check",
+            "Installation health",
+            "Check this copy, startup settings and other installations locally.",
+        )
+        self.changed_title = self._label(p, "What changed?", 17, strong=True)
+        self._button(
+            p,
+            "open_history",
+            "Review incidents",
+            "Open History to replay an interruption or review a report.",
+        )
         self.updated = self._label(p, "Live overview", 13, muted=True)
         self.headline = self._label(p, "Waiting for the first reading", 27, strong=True)
         self.confidence = self._label(p, "Confidence unavailable", 14, strong=True)
@@ -229,6 +255,26 @@ class DashboardPages:
         self.recap = self._label(p, "", 15)
         self.diagnosis_box = self._card()
         self.next_box = self._card()
+        self.problem_title = self._label(p, "What's wrong?", 17, strong=True)
+        self.advice_title = self._label(p, "What should I do?", 17, strong=True)
+        self.cause = self._label(p, "", 15, strong=True)
+        self.reasoning = self._label(p, "", 14)
+        self.reasoning.setHidden_(True)
+        self._button(
+            p,
+            "toggle_reasoning",
+            "Show reasoning",
+            "Show supporting observations, conflicting signals and limitations.",
+        )
+        for view in (
+            *self.readiness,
+            self.power,
+            self.installation,
+            self.cause,
+            self.buttons["toggle_reasoning"],
+            self.buttons["toggle_readiness"],
+        ):
+            view.setHidden_(True)
         self._button(
             p, "toggle_evidence", "Hide evidence", "Expand or collapse the diagnostic observations."
         )
@@ -325,6 +371,15 @@ class DashboardPages:
         self.activity = ActivityPanel(self, _place, _paragraph)
         self.health = HealthPanel(self, text_view, _place, _replace)
         self.incident_title = self._label(p, "Incidents and reports", 17, strong=True)
+        self.replay = self._wire(
+            p,
+            self.a.NSPopUpButton.alloc().initWithFrame_pullsDown_(((0, 0), (220, 32)), False),
+            "history_replay",
+            "Replay an incident",
+            "Choose a recorded interruption or capture. Preview and export follow this selection.",
+        )
+        self.markers = []
+        self._captures([])
         self.period = self._segments(
             p, "history_period", "History period", ("Day", "Week", "Month"), 1
         )
@@ -361,8 +416,26 @@ class DashboardPages:
         self.pending_preview = None
         self.reviewed = None
 
-    def history_filters(self) -> tuple[str, str] | tuple[str, str, str]:
+    def _marker(self):
+        i = self.replay.indexOfSelectedItem()
+        return self.markers[i] if 0 <= i < len(self.markers) else None
+
+    def _captures(self, entries):
+        previous = self._marker()
+        self.markers = self.health._choices(
+            self.replay,
+            {None: "All incidents in this period", **dict(entries)},
+            previous,
+            "Show the recorded evidence for this selection.",
+        )
+        self.replay.setEnabled_(bool(entries))
+        if previous != self._marker():
+            self.filters_changed()
+
+    def history_filters(self) -> tuple:
         pair = str(self.query.stringValue()).strip(), PERIODS[self.period.selectedSegment()]
+        if not pair[0] and self._marker() is not None:
+            return (*pair, self.health.scope, self._marker())
         return (*pair, self.health.scope) if self.health.scope else pair
 
     def filters_changed(self) -> None:
@@ -389,6 +462,16 @@ class DashboardPages:
 
     def action(self, identifier: str) -> str | None:
         """Return the app action, or handle presentation-only updates here."""
+        if identifier == "open_history":
+            self.show_page("history")
+            self.timeline.scrollPoint_((0, max(0, self.incident_title.frame().origin.y - 10)))
+            return None
+        if identifier in ("history_search", "history_period", "history_clear", "health_network"):
+            self.replay.selectItemAtIndex_(0)
+        if identifier == "history_replay":
+            self.query.setStringValue_("")
+            _replace(self.history, "Reading recorded evidence…")
+            identifier = "history_refresh"
         if identifier.startswith("activity_"):
             self.activity.action(identifier)
             self.health.refresh()
@@ -403,12 +486,20 @@ class DashboardPages:
             if identifier == "health_network":
                 return "history_refresh"
             return None
-        if identifier in ("toggle_evidence", "toggle_advice", "toggle_comparisons"):
+        if identifier in (
+            "toggle_evidence",
+            "toggle_advice",
+            "toggle_comparisons",
+            "toggle_readiness",
+            "toggle_reasoning",
+        ):
             button = self.buttons[identifier]
             if button.isHidden():
                 return None
             view, what = {
                 "toggle_evidence": (self.evidence, "evidence"),
+                "toggle_readiness": (self.rating_detail, "estimates"),
+                "toggle_reasoning": (self.reasoning, "reasoning"),
                 "toggle_advice": (self.next_step, "next step"),
                 "toggle_comparisons": (self.comparisons, "changes"),
             }[identifier]
@@ -450,8 +541,30 @@ class DashboardPages:
             data = {
                 key: value
                 for key, value in data.items()
-                if key not in ("preview", "history", "history_status")
+                if key not in ("preview", "history", "history_status", "captures")
             }
+        if "captures" in data:
+            self._captures(data["captures"])
+        if "readiness" in data:
+            details = [
+                "Estimated from recent checks. These scores cannot measure bandwidth or guarantee app performance."
+            ]
+            for view, (title, score, confidence, detail) in zip(
+                self.readiness, data["readiness"], strict=True
+            ):
+                value = "Waiting" if score is None else f"{score}/100"
+                view.setStringValue_(f"{title} · {value}\n{confidence} confidence")
+                view.setToolTip_(detail)
+                view.setHidden_(False)
+                if score is not None:
+                    details.append(f"{title} · {detail}")
+                elif detail not in details:
+                    details.append(detail)
+            self.buttons["toggle_readiness"].setHidden_(False)
+            self.rating_detail.setStringValue_("\n".join(details))
+        if "reasoning" in data:
+            self.reasoning.setStringValue_(data["reasoning"])
+            self.buttons["toggle_reasoning"].setHidden_(not data["reasoning"])
         if self.health.scope and "history_status" in data:
             # The name is for this local label only. The reviewed report stays redacted.
             data = {
@@ -465,7 +578,16 @@ class DashboardPages:
             self.health.update(
                 data["samples"] or [], data.get("review_data", {}), data.get("sample_revision")
             )
-        for key in ("forecast", "profile_status", "services", "recap", "comparisons"):
+        for key in (
+            "forecast",
+            "profile_status",
+            "services",
+            "recap",
+            "comparisons",
+            "cause",
+            "power",
+            "installation",
+        ):
             if key in data:
                 view = getattr(self, key)
                 text = str(data[key] or "")
@@ -609,14 +731,19 @@ class DashboardPages:
         if not self.profile_status.isHidden():
             y = _paragraph(self.profile_status, 0, y + 4, width)
         y = _paragraph(self.setup, 0, y + 4, width)
-        y = self._row(("setup_check", "profile_trust", "profile_private"), y + 9, width)
+        y = self._row(
+            ("setup_check", "installation_check", "profile_trust", "profile_private"), y + 9, width
+        )
+        if not self.installation.isHidden():
+            y = _paragraph(self.installation, 0, y + 4, width) + 10
         if not self.mode_title.isHidden():
             y = _paragraph(self.mode_title, 0, y + 4, width)
             y = self._row(RECOVERY, y + 6, width)
         return self._row(("setup_done", "check_updates"), y, width)
 
     def _layout_summary(self, width):
-        y = _paragraph(self.updated, 0, 0, width)
+        y = _paragraph(self.current_title, 0, 0, width)
+        y = _paragraph(self.updated, 0, y + 4, width)
         y = _paragraph(self.headline, 0, y + 3, width)
         y = _paragraph(self.confidence, 0, y + 5, width) + 8
         if not self.forecast.isHidden():
@@ -633,16 +760,37 @@ class DashboardPages:
             y,
             width,
         )
-        if not self.recap.isHidden():
-            y = _paragraph(self.recap, 0, y, width) + 12
+        if not self.readiness[0].isHidden():
+            columns = 4 if width >= 760 else 2
+            cell = math.floor(width / columns)
+            for i in range(0, 4, columns):
+                y = (
+                    max(
+                        _paragraph(view, j * cell, y, cell - 8)
+                        for j, view in enumerate(self.readiness[i : i + columns])
+                    )
+                    + 8
+                )
+            y = self._row(("toggle_readiness",), y, width)
+            if not self.rating_detail.isHidden():
+                y = _paragraph(self.rating_detail, 0, y, width) + 10
         split = width >= 820
         col = math.floor((width - SPACING) / 2) if split else width
         x = col + SPACING if split else 0
 
         def section(key, field, origin, top):
-            bottom = _place(self.buttons[key], origin + 10, top + 8, 155, 30)
+            problem = key == "toggle_evidence"
+            heading = self.problem_title if problem else self.advice_title
+            bottom = _paragraph(heading, origin + 12, top + 10, col - 24)
+            if problem and not self.cause.isHidden():
+                bottom = _paragraph(self.cause, origin + 12, bottom + 6, col - 24)
+            bottom = _place(self.buttons[key], origin + 10, bottom + 6, 155, 30)
             if not field.isHidden():
                 bottom = _paragraph(field, origin + 12, bottom + 6, col - 24)
+            if problem and not self.buttons["toggle_reasoning"].isHidden():
+                bottom = _place(self.buttons["toggle_reasoning"], origin + 10, bottom + 6, 160, 30)
+                if not self.reasoning.isHidden():
+                    bottom = _paragraph(self.reasoning, origin + 12, bottom + 6, col - 24)
             return bottom + 12
 
         left = section("toggle_evidence", self.evidence, 0, y)
@@ -650,7 +798,12 @@ class DashboardPages:
         right = section("toggle_advice", self.next_step, x, top)
         _place(self.diagnosis_box, 0, y, col, (max(left, right) if split else left) - y)
         _place(self.next_box, x, top, col, (max(left, right) if split else right) - top)
-        y = self._row(("toggle_comparisons",), max(left, right) + 10, width)
+        y = _paragraph(self.changed_title, 0, max(left, right) + 14, width) + 6
+        if not self.recap.isHidden():
+            y = _paragraph(self.recap, 0, y, width) + 8
+        y = self._row(("toggle_comparisons", "open_history"), y, width)
+        if not self.power.isHidden():
+            y = _paragraph(self.power, 0, y, width) + 6
         if not self.comparisons.isHidden():
             y = _paragraph(self.comparisons, 0, y, width) + 8
         if self.first_run:
@@ -670,6 +823,7 @@ class DashboardPages:
         y = self.activity.layout(42, width)
         y = self.health.layout(y, width)
         y = _paragraph(self.incident_title, 0, y, width) + 6
+        y = _place(self.replay, 0, y, width, 32) + 6
         stacked = width < 680
         search_width = width if stacked else width - 365
         _place(self.query, 0, y + 1, search_width - 130, 30)

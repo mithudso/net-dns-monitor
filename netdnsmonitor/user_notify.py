@@ -76,7 +76,7 @@ BundleFn = Callable[[], tuple[Optional[str], Optional[str]]]
 _lock = threading.Lock()
 _auth_state = _AUTH_UNKNOWN
 _auth_request: Optional[object] = None
-_held: list[tuple[str, str, str]] = []
+_held: list[tuple[str, str, str, Optional[str]]] = []
 _last_outcome = ""
 
 
@@ -133,6 +133,8 @@ class _PyObjCBackend:
         content.setTitle_(title)
         content.setSubtitle_(subtitle)
         content.setBody_(message)
+        if identifier.startswith("incident-"):
+            content.setThreadIdentifier_("connection-incidents")
         request = self._request_cls.requestWithIdentifier_content_trigger_(
             identifier, content, None
         )
@@ -203,12 +205,21 @@ def last_outcome() -> str:
     return _last_outcome
 
 
-def _send(backend: Backend, title: str, subtitle: str, message: str) -> None:
+def _hold(notification):
+    # While the authorization sheet is open, only the latest state of one
+    # incident is useful. Never discard unrelated, individually queued alerts.
+    identifier = notification[3]
+    if identifier:
+        _held[:] = [item for item in _held if item[3] != identifier]
+    _held.append(notification)
+
+
+def _send(backend: Backend, title: str, subtitle: str, message: str, identifier=None) -> None:
     def done(error: Optional[str]) -> None:
         if error:
             _record("delivery request failed")
 
-    backend.deliver(title, subtitle, message, str(uuid.uuid4()), done)
+    backend.deliver(title, subtitle, message, identifier or str(uuid.uuid4()), done)
 
 
 def post(
@@ -217,6 +228,8 @@ def post(
     message: str,
     backend_fn: BackendFn = load_backend,
     bundle_fn: BundleFn = _main_bundle,
+    *,
+    identifier: Optional[str] = None,
 ) -> str:
     """Hand a banner to UserNotifications and return a status code. Never raises."""
     global _auth_state, _auth_request
@@ -227,31 +240,31 @@ def post(
             if _auth_state == _AUTH_DENIED:
                 return STATUS_DENIED
             if _auth_state == _AUTH_PENDING:
-                _held.append((title, subtitle, message))
+                _hold((title, subtitle, message, identifier))
                 return STATUS_QUEUED
 
         backend = backend_fn()
         if backend is None:
             return STATUS_UNAVAILABLE
 
-        notification = (title, subtitle, message)
+        notification = (title, subtitle, message, identifier)
         with _lock:
             # Backend construction may yield to another poster. Only one caller
             # may own the pending request, including its failure cleanup.
             if _auth_state == _AUTH_DENIED:
                 return STATUS_DENIED
             if _auth_state == _AUTH_PENDING:
-                _held.append(notification)
+                _hold(notification)
                 return STATUS_QUEUED
             granted_already = _auth_state == _AUTH_GRANTED
             if not granted_already:
                 request = object()
                 _auth_request = request
                 _auth_state = _AUTH_PENDING
-                _held.append(notification)
+                _hold(notification)
 
         if granted_already:
-            _send(backend, title, subtitle, message)
+            _send(backend, *notification)
             return STATUS_QUEUED
 
         def answered(granted: bool, error: Optional[str]) -> None:
@@ -272,9 +285,9 @@ def post(
             if not granted:
                 _record("notification authorization denied")
                 return
-            for held_title, held_subtitle, held_message in held:
+            for item in held:
                 try:
-                    _send(backend, held_title, held_subtitle, held_message)
+                    _send(backend, *item)
                 except Exception as exc:  # noqa: BLE001 - runs on a framework thread
                     _record(f"delivery failed ({type(exc).__name__})")
 

@@ -458,7 +458,14 @@ maintenance_window: ""
 recovery_notifications: true
 peer_require_auth: false
 
-# Opt-in measurements. Additional active probes require both switches.
+# Optional read-only checks every 5 seconds for a minute after sustained
+# ping problems. Automatic runs start at most once per 15 minutes.
+adaptive_capture: false
+# Pause automatic captures and space routine performance checks 5 minutes
+# apart. Regular outage checks and manual capture keep their normal timing.
+low_power_mode: false
+
+# Opt-in measurements. Additional performance probes require both switches.
 performance_enabled: false
 performance_active_probes: false
 performance_sensitivity: 1.0

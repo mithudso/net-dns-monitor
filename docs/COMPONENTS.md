@@ -851,3 +851,27 @@ Used by activity. Entry points include `Timeline`, `Event`, `weekly_snapshot`. C
 Compares reliability across networks, scores warnings and suggests Wi-Fi checks from observed conditions.
 
 Used by activity. Entry points include `weekly_report`, `warning_summary`, `wifi_advice`. Covered by `tests/test_network_health.py`.
+
+### `netdnsmonitor/incident_replay.py`
+
+Reads individual interruptions and saves bounded capture windows in the local measurement database. Builds a redacted single-incident report with fixed labels.
+
+Used by activity and reliability. Entry points include `retain` and `read`. Covered by `tests/test_incident_timeline.py`.
+
+### `netdnsmonitor/inspection.py`
+
+Combines current observations with readiness estimates. Checks bundle metadata, installed copies and startup configuration locally on request. The Store build reads its own bundle only.
+
+Used by app and reliability. Entry points include `add_guidance` and `check_installation`. Covered by `tests/test_inspection.py`.
+
+### `netdnsmonitor/readiness.py`
+
+Estimates suitability for calls, games, browsing and remote work from existing checks. Explains competing evidence, confidence and suggested action without network or model access.
+
+Used by inspection. Entry point is `assess`. Covered by `tests/test_readiness.py`.
+
+### `netdnsmonitor/repair_history.py`
+
+Groups measured follow-up by network and fixed repair category. Separates unobserved outcomes from complete windows and makes no causal claim.
+
+Used by activity and the History panel. Entry points include `describe_repairs` and `repair_summary`. Covered by `tests/test_inspection.py`.

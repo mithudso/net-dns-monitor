@@ -79,7 +79,10 @@ def test_weekly_reports_replace_same_week_and_remove_expired_rows(tmp_path):
 
 @pytest.mark.parametrize("status", ["degraded", "dns", "network"])
 def test_recovery_from_dns_and_address_problems_is_visible(status):
-    rows = [dict(at=100, status=status), dict(at=130, status="healthy")]
+    rows = [
+        dict(at=100, status=status, network="a", cadence=30),
+        dict(at=130, status="healthy", network="a", cadence=30),
+    ]
     assert "Checks passed again" in replay.recap(rows, [], 135)
 
 

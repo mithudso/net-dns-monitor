@@ -970,6 +970,7 @@ class NetDnsMonitorApp(rumps.App):
         self.config = self._load_config(config_path)
         self.profiles = NetworkProfiles(self.config, self.capabilities)
         self._peer_profile = None
+        self._notice_id = None
         # Setup and extra observations use only configured targets. Bypass
         # learning, pruning, notifications, incident gates and repairs.
         anchors = anchor_domains(self.config)
@@ -1467,7 +1468,9 @@ class NetDnsMonitorApp(rumps.App):
                 kind, data = self._poll_results.get_nowait()
             except queue.Empty:
                 return
-            if kind == "incident":
+            if kind == "profile":
+                self._sync_poll_profile(data)
+            elif kind == "incident":
                 self._open_incident(*data)
                 self._begin_localization()
             else:
@@ -1522,10 +1525,17 @@ class NetDnsMonitorApp(rumps.App):
 
     def _collect_poll(self):
         machine = self.state_machine
-        previous = self.profiles.key
         self.profiles.refresh()
-        if self.profiles.key != previous and isinstance(machine, StateMachine):
-            machine.interrupt_observations()
+        network = self.profiles.key
+        if network != self._peer_profile:
+            if isinstance(machine, StateMachine):
+                machine.interrupt_observations(network_changed=True)
+            # The gate can declare a new incident before the ladder returns.
+            # Deliver the boundary first, even if that first probe raises.
+            if self._poll_thread is None:
+                self._sync_poll_profile(network)
+            else:
+                self._poll_results.put(("profile", network))
         if self._poll_thread is not None and isinstance(machine, StateMachine):
             machine.on_incident = lambda *data: self._poll_results.put(("incident", data))
         try:
@@ -1582,19 +1592,38 @@ class NetDnsMonitorApp(rumps.App):
                 snapshot = type(exc).__name__
         return report, report_path, error, failback, snapshot
 
-    def _apply_poll(self, report, report_path, error, failback, snapshot):
-        # Never let a prior network's listener influence the current diagnosis.
-        if self._peer_profile != self.profiles.key:
-            if self.peer_network is not None:
-                self.peer_network.stop()
-                self.peer_network = None
-            self._peer_profile = self.profiles.key
-            self.peer_registry = PeerRegistry(
-                self_id=self.instance_id,
-                current_seconds=self.config["peer_current_seconds"],
-                recent_seconds=self.config["peer_recent_seconds"],
+    def _sync_poll_profile(self, network):
+        """End the old observation on the main thread without declaring recovery."""
+        if self._peer_profile == network:
+            return
+        if self.forensic.is_open:
+            self.forensic.note(
+                forensic_log.INTERRUPTED,
+                "profile",
+                reason="Network changed",
+                result="Recovery unconfirmed on the previous network",
             )
-            self.fault_verdict = self._localize_due_at = None
+            self.reliability.invalidate_summary()
+        self._notice_id = self.last_classification = None
+        self._last_poll_at = None
+        self._last_flap_state = "healthy"
+        self._confirm_ping = False
+        self._ping_failures_this_episode = 0
+        # Discard the old path's rolling loss and any outstanding heartbeat.
+        self.reset_heartbeat()
+        if self.peer_network is not None:
+            self.peer_network.stop()
+            self.peer_network = None
+        self._peer_profile = network
+        self.peer_registry = PeerRegistry(
+            self_id=self.instance_id,
+            current_seconds=self.config["peer_current_seconds"],
+            recent_seconds=self.config["peer_recent_seconds"],
+        )
+        self.fault_verdict = self._localize_due_at = None
+
+    def _apply_poll(self, report, report_path, error, failback, snapshot):
+        self._sync_poll_profile(self.profiles.key)
         if error:
             self.last_tick_error = error
         if report is not None:
@@ -1615,9 +1644,7 @@ class NetDnsMonitorApp(rumps.App):
             )
             self._send_notification(text)
             self._record_incident_forensics(report)
-            from netdnsmonitor.activity import repair_event
-
-            self.reliability.activity.latest_action = repair_event(report)
+            self.reliability.activity.note_repair(self.profiles.key, report)
         if failback is not None:
             self.forensic.note(
                 forensic_log.STEP, "manual", detail="Automatic failback", result=str(failback)
@@ -1670,6 +1697,11 @@ class NetDnsMonitorApp(rumps.App):
                 result=str(escalation.get("error") or "analysis received from Claude"),
             )
 
+    def _episode_notice(self):
+        if self._notice_id is None:
+            self._notice_id = "incident-" + uuid.uuid4().hex
+        return self._notice_id
+
     def _open_incident(self, started_at, classification, probe):
         self.last_classification = classification
         self.reliability.invalidate_summary()
@@ -1685,13 +1717,29 @@ class NetDnsMonitorApp(rumps.App):
             report_started_at=started_at,
         )
         self._capture_prior()
+        # Only the confirmed edge can upgrade a ping warning to an outage.
+        # Keep arbitrary hosts, diagnostic output and network names off the lock screen.
+        dns = classification == "dns"
+        alert.notify(
+            "Check DNS and VPN settings in Overview."
+            if dns
+            else "Check the active link and compare another device. See Overview for evidence.",
+            title=alert.APP_NAME,
+            subtitle="DNS checks failed" if dns else "Connection checks failed",
+            identifier=self._episode_notice(),
+        )
 
     def _capture_prior(self):
         episode = self.forensic.episode
         if episode is not None and "prior_measurements" not in episode:
-            episode["prior_measurements"] = list(
-                reversed(list(islice(reversed(self.history.samples), 12)))
-            )
+            prior = []
+            for sample in islice(reversed(self.history.samples), 12):
+                # A legacy row has no binding. It must not match an explicitly
+                # unidentified current session, even if both yield None.
+                if "network" not in sample or sample["network"] != self.profiles.key:
+                    break
+                prior.append({key: value for key, value in sample.items() if key != "network"})
+            episode["prior_measurements"] = prior[::-1]
 
     def _close_incident(self, *args, **kwargs):
         episode = self.forensic.episode
@@ -1707,6 +1755,7 @@ class NetDnsMonitorApp(rumps.App):
                 "Connection recovered",
                 f"Checks passed{observed}. See History for the observed timeline.",
             )
+        self._notice_id = None
 
     def _network_is_up(self) -> bool:
         """Both detectors have to agree before an episode closes.
@@ -1715,9 +1764,15 @@ class NetDnsMonitorApp(rumps.App):
         perfectly, so closing on ping recovery alone would leave a gate-opened
         episode open forever.
         """
+        # The worker can already be checking another path while the previous
+        # ping result is queued. A first failed poll also precludes recovery.
+        gate = self.state_machine.flap_gate
+        ping_episode = (self.forensic.episode or {}).get("trigger_detector") == "ping"
         return (
-            not self.ping_stats["down"]
-            and self.state_machine.flap_gate.state != "incident"
+            self.profiles.key == self._peer_profile
+            and not self.ping_stats["down"]
+            and gate.state != "incident"
+            and not (ping_episode and gate.consecutive_failures)
             and not getattr(self.state_machine, "monitor_error", None)
         )
 
@@ -1734,6 +1789,9 @@ class NetDnsMonitorApp(rumps.App):
             and (was == "incident" or self.forensic.episode.get("trigger_detector") == "ping")
         ):
             if was != "incident":
+                # After wake, the empty heartbeat has down=False but no reply.
+                if self.ping_stats.get("reply") is not True:
+                    return
                 self._close_incident(
                     "ping",
                     reason="Pings answered again and monitor readings resumed",
@@ -1844,7 +1902,14 @@ class NetDnsMonitorApp(rumps.App):
             was_down = self.ping_stats["down"]
             snapshot = self.ping_monitor.record(result, now=at)
             down_bps, up_bps = self.throughput.sample(counters, now=at)
+            # Capture one identity snapshot. Missing context and an explicitly
+            # unidentified session (such as the Store build) are distinct.
+            profiles = getattr(self, "profiles", None)
+            network = profiles.key if profiles is not None else None
+            bound = profiles is not None and getattr(self, "_peer_profile", object()) == network
             self.ping_stats = {
+                "network": network if bound else None,
+                "reply": result.get("ok") if result.get("probed") is not False else None,
                 "rtt_ms": snapshot["rtt_ms"],
                 "loss_pct": snapshot["loss_pct"],
                 "down_bps": down_bps,
@@ -1857,18 +1922,25 @@ class NetDnsMonitorApp(rumps.App):
             host = heartbeat_label(self.config)
             if snapshot["down"]:
                 self._ping_failures_this_episode = snapshot["consecutive_failures"]
-            self.history.record(
+            sample = self.history.record(
+                completed_at=self.ping_stats["at"],
                 rtt_ms=snapshot["rtt_ms"],
                 loss_pct=snapshot["loss_pct"],
                 down_bps=down_bps,
                 up_bps=up_bps,
                 down=snapshot["down"],
             )
+            # This is in-memory context only. Never infer a scope for legacy samples.
+            if bound:
+                sample["network"] = network
             if snapshot["alert"]:
                 # Confirm independently at the next UI drain. One busy poll
                 # already supplies that confirmation and must not be duplicated.
                 self._confirm_ping = self._poll_thread is None
-                alert.network_failed(host, error=snapshot["error"])
+                if self.state_machine.flap_gate.state != "incident":
+                    alert.network_failed(
+                        host, error=snapshot["error"], identifier=self._episode_notice()
+                    )
                 # Ask the peers while it is actually happening.
                 self._begin_localization()
                 self.forensic.note(
@@ -2199,7 +2271,24 @@ class NetDnsMonitorApp(rumps.App):
         # hidden window.
         if not force and not self._dashboard.is_visible():
             return
+        if (
+            not force
+            and self.config.get("low_power_mode")
+            and getattr(self._dashboard, "current_page", None) in ("overview", "history")
+        ):
+            return
         query = self._dashboard.search_query()
+        state = (
+            self.log_buffer.revision,
+            self.config["log_view_enabled"],
+            query,
+            self.log_errors_only,
+            self.log_error,
+            tuple(self.config["log_view_noise_patterns"] or ()),
+            self.config["log_view_row_limit"],
+        )
+        if not force and state == getattr(self, "_log_pane_state", None):
+            return
         view = self.log_buffer.view(
             query=query,
             errors_only=self.log_errors_only,
@@ -2221,6 +2310,7 @@ class NetDnsMonitorApp(rumps.App):
         if status != self._log_status_text:
             self._log_status_text = status
             self._dashboard.set_log_status(status)
+        self._log_pane_state = state
 
     def _empty_log_pane_text(self, query: str) -> str:
         """Say which kind of empty this is.
@@ -2908,8 +2998,11 @@ class NetDnsMonitorApp(rumps.App):
         # open onward: every tick rendered the full stats block for a window nobody could see.
         if not force and not self._dashboard.is_visible():
             return
+        page = getattr(self._dashboard, "current_page", None)
         if hasattr(self._dashboard, "set_overview"):
             self.reliability.refresh(self, force)
+        if page in ("overview", "history") and not force and self.config.get("low_power_mode"):
+            return
         flap_gate = self.state_machine.flap_gate
         episode = self.forensic.episode
         text = render_dashboard_text(
@@ -2976,6 +3069,17 @@ class NetDnsMonitorApp(rumps.App):
         window and the other timers for up to half a minute -- the same reason the
         ping does not run here.
         """
+        if action_id == "installation_check":
+            from netdnsmonitor.inspection import check_installation
+
+            labels = (LOGIN_AGENT_LABEL, SERVICE_AGENT_LABEL)
+            jobs = [(label, pathlib.Path(login_agent_path(label))) for label in labels]
+            flag = _service_support_dir() / "supervise.enabled"
+            if self.reliability._start(
+                "installation", lambda: check_installation(self.capabilities, jobs, flag)
+            ):
+                self.reliability.installation = "Checking the running copy…"
+            return
         if self.reliability.handle(self, action_id):
             return
         gate = GATED_DASHBOARD_ACTIONS.get(action_id)
@@ -3081,6 +3185,7 @@ class NetDnsMonitorApp(rumps.App):
         """
         lines: list[str] = []
         events: list[dict] = []
+        network = self.profiles.key
         try:
             if action_id == "ping_now":
                 result = ping_heartbeat(self.config)
@@ -3100,7 +3205,7 @@ class NetDnsMonitorApp(rumps.App):
             traceback.print_exc()
             lines.append("This step raised; see the app log for the traceback.")
 
-        self._action_results.put((action_id, "\n".join(lines) + "\n", events))
+        self._action_results.put((action_id, "\n".join(lines) + "\n", events, network))
 
     def _single_step(self, action_id: str, events: list) -> list:
         step = step_by_name(action_id)
@@ -3119,7 +3224,9 @@ class NetDnsMonitorApp(rumps.App):
         # Acquire per step so a manually requested ladder cannot delay the
         # entire automatic incident pipeline while it waits for this lock.
         outcome = self._run_step(step)
-        events.append({"detail": step.name, "reason": step.reason, "result": outcome})
+        events.append(
+            {"detail": step.name, "reason": step.reason, "result": outcome, "kind": step.kind}
+        )
         return [f"why: {step.reason}", f"result: {outcome}"]
 
     def _run_step(self, step, classification: Optional[str] = None) -> str:
@@ -3268,7 +3375,9 @@ class NetDnsMonitorApp(rumps.App):
             lines.append(f"[{step.kind}] {step.name}")
             lines.append(f"    why: {step.reason}")
             lines.append(f"    result: {outcome}")
-            events.append({"detail": step.name, "reason": step.reason, "result": outcome})
+            events.append(
+                {"detail": step.name, "reason": step.reason, "result": outcome, "kind": step.kind}
+            )
         return lines
 
     # --- notifications -----------------------------------------------------
@@ -3336,9 +3445,16 @@ class NetDnsMonitorApp(rumps.App):
         """Main thread: append output and record the forensic events."""
         while True:
             try:
-                action_id, text, events = self._action_results.get_nowait()
+                action_id, text, events, network = self._action_results.get_nowait()
             except queue.Empty:
                 return
+            attempts = [
+                dict(kind="repair", name=event["detail"], outcome=event["result"])
+                for event in events
+                if event.get("kind") == "repair"
+            ]
+            if attempts:
+                self.reliability.activity.note_repair(network, {"ladder_results": attempts})
             for event in events:
                 self.forensic.note(
                     forensic_log.STEP,
@@ -3888,7 +4004,12 @@ class NetDnsMonitorApp(rumps.App):
     def _notify(self, subtitle: str, message: str):
         """A notification that cannot raise into a menu callback."""
         try:
-            alert.notify(message, title="Net/DNS Monitor", subtitle=subtitle)
+            if subtitle == "Connection recovered" and self._notice_id:
+                alert.notify(
+                    message, title=alert.APP_NAME, subtitle=subtitle, identifier=self._notice_id
+                )
+            else:
+                alert.notify(message, title="Net/DNS Monitor", subtitle=subtitle)
         except Exception:  # noqa: BLE001 - a lost banner must not cost the click
             traceback.print_exc()
 

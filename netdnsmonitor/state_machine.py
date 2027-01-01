@@ -111,6 +111,7 @@ class StateMachine:
         self.log_watcher = log_watcher or (lambda: [])
         self.flap_gate = FlapGate(failure_threshold, success_threshold)
         self.measurement_epoch = self._last_epoch = 0
+        self._network_changed = False
         self.sensitive_strings = sensitive_strings or []
         # The most recent probe, so fault localization can say what THIS machine
         # sees without re-probing. Kept here rather than recomputed by the caller
@@ -139,16 +140,23 @@ class StateMachine:
         with self.lock:
             return self._poll()
 
-    def interrupt_observations(self):
+    def interrupt_observations(self, *, network_changed=False):
         # The notification thread must never wait behind a running diagnosis.
         # Invalidate in-flight probes. Only the next locked poll edits the gate.
+        if network_changed:
+            self._network_changed = True
         self.measurement_epoch += 1
 
     def _poll(self) -> Optional[dict]:
         epoch = self.measurement_epoch
         if epoch != self._last_epoch:
-            self.flap_gate.consecutive_failures = 0
-            self.flap_gate.consecutive_successes = 0
+            if self._network_changed:
+                # Re-arm only for a new path. Sleep merely breaks a streak.
+                self.flap_gate.reset()
+                self._network_changed = False
+            else:
+                self.flap_gate.consecutive_failures = 0
+                self.flap_gate.consecutive_successes = 0
             if self.policy:
                 self.policy.pending.clear()
             self._last_epoch = epoch

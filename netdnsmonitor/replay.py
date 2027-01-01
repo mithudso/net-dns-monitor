@@ -5,34 +5,102 @@ from __future__ import annotations
 from datetime import datetime
 from statistics import median
 
-from netdnsmonitor.observations import INTERRUPTED, number
+from netdnsmonitor.observations import INTERRUPTED, OBSERVED, continuous, number
+
+_LATEST = object()
 
 
-def _span(values, key, unit):
+def boundaries(rows: list[dict]) -> list[float]:
+    """An application that passes after a change may be using another path."""
+    return [
+        right["at"]
+        for left, right in zip(rows, rows[1:], strict=False)
+        if not continuous(left, right)
+    ]
+
+
+def recovered(left: dict, right: dict) -> bool:
+    return (
+        left["status"] in (*INTERRUPTED, "degraded")
+        and right["status"] == "healthy"
+        and continuous(left, right)
+    )
+
+
+def path_summary(rows: list[dict], network: str | None, labels: dict) -> str:
+    """Describe other connections separately without exposing a network key."""
+    paths = {}
+    for r in rows:
+        if not r.get("cadence"):
+            continue
+        key = r.get("network")
+        paths.setdefault(key, []).append(r)
+    paths.pop(network, None)
+    lines = []
+    for key, checks in list(paths.items())[-3:]:
+        count = sum(r["status"] in INTERRUPTED for r in checks)
+        name = labels.get(key, "Another network") if key else "Unidentified network"
+        start = datetime.fromtimestamp(checks[0]["at"])
+        end = datetime.fromtimestamp(checks[-1]["at"])
+        lines.append(
+            f"{start:%H:%M:%S}–{end:%H:%M:%S} · {name} · {len(checks)} checks · "
+            f"{count} confirmed failures"
+        )
+    return "\n".join(lines)
+
+
+def span(values, key, unit):
     points = [
         r[key] for r in values if number(r.get(key), -127 if key == "signal" else 0) is not None
     ]
     if not points:
         return ""
-    if len(points) == 1:
+    if min(points) == max(points):
         return f"{points[0]:g}{unit}"
     return f"{min(points):g}–{max(points):g}{unit}"
 
 
-def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=None):
+def recap(
+    rows,
+    heartbeats,
+    now,
+    *,
+    service="",
+    notice="",
+    verdict=None,
+    start=None,
+    network=_LATEST,
+    labels=None,
+):
     start = now - 300 if start is None else start
-    checks = [r for r in rows if start <= r["at"] <= now]
+    window = [r for r in rows if start <= r["at"] <= now]
+    inferred = network is _LATEST
+    if inferred:
+        network = window[-1].get("network") if window else None
+    checks = [r for r in window if r.get("network") == network]
+    others = path_summary(window, network, labels or {})
+    scope = "Selected network" if network else "Unidentified network · continuity unknown"
     beats = []
     for beat in heartbeats:
         try:
             at = datetime.fromisoformat(beat["at"]).timestamp()
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
             continue
-        if start <= at <= now:
+        if (
+            start <= at <= now
+            and beat.get("network") == network
+            and (inferred or "network" in beat)
+        ):
             beats.append(beat)
     if not checks and not beats and not service:
-        return (
-            "No observations in the last five minutes. Run Check setup to see current reachability."
+        return "\n".join(
+            filter(
+                None,
+                [
+                    "No observations on this network in the last five minutes. Run Check setup to see current reachability.",
+                    others,
+                ],
+            )
         )
     net = [r for r in checks if r["status"] in INTERRUPTED]
     ping_only = any(r.get("down") for r in beats) or any(r["status"] == "ping" for r in checks)
@@ -62,13 +130,17 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=N
     elif service and "Responding again" in service:
         title = "A service failed and later responded. Review the timeline for current status."
         action = "Compare the timestamps with the stall you experienced."
-    elif service and ("Stall" in service or "Background check" in service) and not notice:
+    elif (
+        service
+        and ("Stall" in service or "Background check" in service or "Automatic capture" in service)
+        and not notice
+    ):
         title = "Additional checks recorded. These do not confirm an outage."
         action = "Open History to inspect the sequence."
     elif any(r["status"] == "degraded" for r in checks):
         title = "Some names failed while other DNS checks passed."
         action = "Compare the affected names with another resolver."
-    elif service or notice:
+    elif notice or "failed" in service.lower():
         title = "The wider connection responded. A specific check needs attention."
         action = "Compare the affected service with another site."
     else:
@@ -80,18 +152,15 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=N
         ("DNS", checks, "dns_ms", " ms"),
         ("Wi-Fi", checks, "signal", " dBm"),
     ]:
-        if value := _span(rows_for_metric, key, unit):
+        if value := span(rows_for_metric, key, unit):
             evidence.append(f"{label} {value}")
     events = [r["event"] for r in checks if r.get("event")]
-    for i, row in enumerate(checks):
-        if row["status"] == "degraded" and (i == 0 or checks[i - 1]["status"] != "degraded"):
+    for i, row in enumerate(window):
+        if row.get("network") != network:
+            continue
+        if row["status"] == "degraded" and (i == 0 or window[i - 1]["status"] != "degraded"):
             events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Individual names failed")
-        if (
-            i
-            and checks[i - 1]["status"] in (*INTERRUPTED, "degraded")
-            and row["status"] == "healthy"
-            and row.get("network") == checks[i - 1].get("network")
-        ):
+        if i and recovered(window[i - 1], row):
             events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Checks passed again")
     confidence = "Cause unconfirmed"
     if verdict and (net or ping_only):
@@ -101,6 +170,7 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=N
             None,
             [
                 title,
+                scope if others or not network else "",
                 ("Last 5 min" if now - start <= 300 else "5 min before marker and capture")
                 + f" · {len(checks)} observations · {len(beats)} heartbeats",
                 " · ".join(evidence),
@@ -109,6 +179,7 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=N
                 service,
                 confidence,
                 action,
+                others,
             ],
         )
     )
@@ -121,16 +192,21 @@ def compare(rows):
             continue
 
         def window(items, event=event):
-            return [
-                r
-                for r in items
-                if r.get("network") == event.get("network")
-                and abs(r["at"] - event["at"]) <= 300
-                and r["status"] not in {"sleep", "unknown"}
-            ]
+            neighbors = []
+            prior = event
+            for row in items:
+                left, right = (prior, row) if prior["at"] < row["at"] else (row, prior)
+                if abs(row["at"] - event["at"]) > 300 or not continuous(left, right):
+                    break
+                if row["status"] in OBSERVED:
+                    neighbors.append(row)
+                prior = row
+                if len(neighbors) == 4:
+                    break
+            return neighbors
 
-        before = window(rows[:idx])[-4:]
-        after = window(rows[idx + 1 :])[:4]
+        before = window(reversed(rows[:idx]))[::-1]
+        after = window(rows[idx + 1 :])
         answer = [datetime.fromtimestamp(event["at"]).strftime("%H:%M:%S") + " · " + event["event"]]
         if not before or not after:
             return answer[0] + " · Need measured checks on both sides within five minutes."

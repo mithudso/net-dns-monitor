@@ -901,3 +901,28 @@ code signatures. The only active monitor loaded the installed executable
 and bundled runtime. Its 96 source files matched 7e6f684. The dashboard
 was visible and new readings followed the retained history. Configuration
 and existing reports were unchanged. No local upgrade steps remain.
+
+## v47 - 2027-01-01 - Incident diagnosis and replay
+
+Delta: 1
+
+Implemented 1.4 (direct build 6). History retains six-minute captures and
+exports reviewed single-incident reports. Network changes end the previous
+observation with recovery unconfirmed. Service history now separates HTTP
+responses, unavailable measurements and diagnostic checks. Overview adds
+readiness, cause confidence, limits, next steps and installation checks.
+Grouped native notifications and repair follow-up use observed outcomes.
+Automatic extra sampling and low-power mode are opt-in.
+
+The offline suite passed 3698 tests. The optional supervisor parity check
+skipped because its dependency was absent. DevSearch passed 70 tests and
+the storefront passed 10. Ruff, formatting and documentation checks passed.
+Verified the ad hoc Store build (7), its packaged modules and PDFKit output.
+The same 120 graph refreshes drew 72 images in place of 360, with similar
+peak memory. A single local benchmark cannot predict battery life.
+
+Delivery checkpoint: verify the signed direct binaries against this tree,
+back up the 1.3 app and private data before migration, verify the active
+Premium process and record delivery in the project tracker. Restoring 1.3
+requires its database backup. Public distribution and App Store submission
+are separate from this implementation.

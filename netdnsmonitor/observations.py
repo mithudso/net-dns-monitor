@@ -116,8 +116,9 @@ def continuous(left, right, *, allow_pending=False):
         if not (allow_pending and row["status"] == "unknown" and row.get("event") == _PENDING):
             return False
     return (
-        left.get("network") == right.get("network")
-        and 0 < right["at"] - left["at"] <= 1.6 * left["cadence"]
+        bool(left.get("network"))
+        and left.get("network") == right.get("network")
+        and 0 < right["at"] - left["at"] <= 1.6 * left.get("cadence", 0)
     )
 
 
@@ -386,7 +387,7 @@ def through(rows, now):
     return rows
 
 
-def periods(rows, start, end, *, split=False):
+def periods(rows, start, end, *, split=False, include_sleep=False):
     """Attribute each bounded interval before grouping, even across a period edge."""
     groups = defaultdict(Period)
     for idx, r in enumerate(rows):
@@ -400,7 +401,7 @@ def periods(rows, start, end, *, split=False):
         if at < start and not elapsed:
             continue
         if kind == "sleep":
-            if not split and other and other["event"] == "Wake":
+            if (not split or include_sleep) and other and other.get("event") == "Wake":
                 groups[None].durations["sleep"] += elapsed
             continue
         if kind not in OBSERVED:
@@ -423,8 +424,11 @@ def periods(rows, start, end, *, split=False):
         if kind != "healthy" or r.get("risk"):
             group.degraded_hours[hour] += 1
         counts[kind] += 1
+        # Unidentified checks show individual failures. Without an identity
+        # there is no basis for inferring distinct onsets or recoveries.
+        counts["identified" if r.get("network") else "unidentified"] += 1
         prev = rows[idx - 1] if idx else None
-        if kind != "healthy":
+        if kind != "healthy" and r.get("network"):
             prior = prev["status"] if prev and continuous(prev, r) else None
             if prior != kind:
                 counts[kind + "_starts"] += 1
@@ -441,7 +445,8 @@ def periods(rows, start, end, *, split=False):
 
 
 def _period(rows, start, end, network):
-    group = periods(rows, start, end, split=network is not None)[network]
+    groups = periods(rows, start, end, split=network is not None, include_sleep=True)
+    group = groups[network]
     counts, durations = group.counts, group.durations
     degraded_hours = group.degraded_hours
 
@@ -459,13 +464,29 @@ def _period(rows, start, end, network):
     def minutes(seconds):
         return f"{seconds / 60:,.1f} min"
 
-    excluded = "unobserved" if network is None else "elsewhere or unobserved"
+    elsewhere = sum(g.durations["covered"] for key, g in groups.items() if key != network)
+    other = f"{minutes(elsewhere)} on other networks · " if network else ""
+    asleep = groups[None].durations["sleep"]
+    missing = max(0, span - coverage - elsewhere - asleep)
+    if counts["identified"] or coverage:
+        summary = [
+            f"Monitoring coverage {percent(coverage / span)} · {minutes(coverage)} measured · "
+            f"{minutes(asleep)} asleep · {other}{minutes(missing)} unobserved",
+            f"{group.uptime} during measured time · median latency {group.latency}",
+            f"Confirmed interruptions {counts['incidents']} · measured downtime {minutes(durations['down'])} · "
+            f"ping-only loss {minutes(durations['ping'])}",
+        ]
+        if counts["unidentified"]:
+            summary.append(
+                "Only identified networks contribute to interruption counts and durations."
+            )
+    else:
+        summary = [
+            f"Monitoring coverage unavailable · {minutes(asleep)} asleep",
+            "Interruption count and downtime unavailable without identified checks.",
+        ]
     return [
-        f"Monitoring coverage {percent(coverage / span)} · {minutes(coverage)} measured · "
-        f"{minutes(durations['sleep'])} asleep · {minutes(max(0, span - coverage - durations['sleep']))} {excluded}",
-        f"{group.uptime} during measured time · median latency {group.latency}",
-        f"Confirmed interruptions {counts['incidents']} · measured downtime {minutes(durations['down'])} · "
-        f"ping-only loss {minutes(durations['ping'])}",
+        *summary,
         "Repeated failures or degradation by local hour · " + (recurring or "none observed"),
         f"Median latency · 18:00–23:00 local {typical(group.peak)} · other hours {typical(group.off)}",
         f"Failed checks · DNS {counts['dns']} · address {counts['network']} "

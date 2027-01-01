@@ -1,5 +1,6 @@
 """Synthetic regressions for the bounded core repair batch."""
 
+import json
 import queue
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from netdnsmonitor import (
     domain_learner,
     forensic_log,
     headless,
+    history,
     privileges,
     router_window,
     settings_window,
@@ -171,6 +173,37 @@ def test_completion_age(monkeypatch):
     monkeypatch.setattr(app.time, "time", lambda: 1000)
     app.NetDnsMonitorApp._drain_ping_results(owner)
     assert owner.ping_stats["at"] == 880
+
+
+@pytest.mark.parametrize("scope", ["identified", "store", "switching", "unbound"])
+def test_heartbeat_completion_time_and_private_profile_during_compaction(
+    tmp_path, monkeypatch, scope
+):
+    owner = app.NetDnsMonitorApp(config_path=str(tmp_path / "missing.yaml"))
+    path = tmp_path / "heartbeat.jsonl"
+    owner.history = history.SampleHistory(path=str(path), compact_at=1)
+    owner._refresh_title = lambda: None
+    owner._peer_profile = owner.profiles.key = None if scope == "store" else "private-profile"
+    if scope == "switching":
+        owner.profiles.key = "different-profile"
+    elif scope == "unbound":
+        del owner._peer_profile
+        del owner.profiles
+    monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: 130, time=lambda: 1000))
+    for completion in (10, 15):
+        owner._ping_results.put((dict(ok=True, rtt_ms=1, error=None), (0, 0), completion))
+    owner._drain_ping_results()
+    stored = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [datetime.fromisoformat(row["at"]).timestamp() for row in stored] == [880, 885]
+    assert (
+        stored[-1]["at"] == datetime.fromtimestamp(owner.ping_stats["at"], timezone.utc).isoformat()
+    )
+    assert all("network" not in row for row in stored)
+    for row in owner.history.samples:
+        if scope in ("identified", "store"):
+            assert row["network"] == owner.profiles.key
+        else:
+            assert "network" not in row
 
 
 def test_forensic_same_timestamp(tmp_path):

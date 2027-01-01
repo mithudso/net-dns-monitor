@@ -6,6 +6,7 @@ from bisect import bisect_right
 
 from netdnsmonitor import incident_timeline
 from netdnsmonitor.graphs import _draw_text
+from netdnsmonitor.repair_history import repair_summary
 
 
 def response_chart(a, points, width):
@@ -14,7 +15,7 @@ def response_chart(a, points, width):
     image.lockFocus()
     try:
         peak = max((v for v in points if v is not None), default=0)
-        _draw_text(a, f"Hourly mean · peak {peak:,.0f} ms", 12, 6, 89, "labelColor")
+        _draw_text(a, f"Hourly mean · highest {peak:,.1f} ms", 12, 6, 89, "labelColor")
         _draw_text(a, "7 days ago", 11, 6, 3, "labelColor")
         _draw_text(a, "Now", 11, width - 36, 3, "labelColor")
         step = (width - 12) / len(points)
@@ -75,7 +76,7 @@ class HealthPanel:
         )
         self.chart = a.NSImageView.alloc().init()
         self.chart.setToolTip_(
-            "Successful response times in milliseconds. Blank hours have no timed successes."
+            "Response times in milliseconds, including redirects and access challenges. Blank hours have no timed responses."
         )
         parent.addSubview_(self.chart)
         self.view = pages._pane(parent, text_view, "Local health history", "Waiting for readings.")
@@ -142,6 +143,7 @@ class HealthPanel:
                     (
                         "All networks · last 7 days",
                         self.data.get("comparison") or "Waiting for measurements.",
+                        repair_summary(self.data.get("repairs", {}), self.scope),
                         self.data.get("current_health"),
                     ),
                 )
@@ -184,26 +186,62 @@ class HealthPanel:
         if d.get("stat_scope") != self.scope:
             return "Loading application history…"
         selected = self.tokens[self.service.indexOfSelectedItem()]
-        label = d.get("labels", {}).get(self.scope, "All networks")
-        lines = [f"{label} · last 7 days · endpoint checks, including captures"]
-        for token, title in d["aliases"].items():
+        label = d.get("labels", {}).get(
+            self.scope, "All networks" if self.scope is None else "Unidentified"
+        )
+        lines = [f"{label} · last 7 days"]
+        modes = {
+            "regular": "Regular",
+            "diagnostic": "Diagnostic",
+            "legacy": "Older checks · sampling mode unknown",
+        }
+        services = sorted(d["aliases"].items(), key=lambda item: item[0] != selected)
+        for token, title in services:
             stats = d.get("stats", {}).get(token)
             if not stats:
                 lines.append(f"{title} · no recorded checks")
                 continue
-            good, total = stats["passed"], stats["total"]
-            lines.append(
-                f"{title} · {good} passed · {total - good} failed · {stats['unknown']} unavailable"
-            )
-            if token == selected:
-                values = [v for v in stats["points"] if v is not None]
-                if values:
-                    self.points = stats["points"]
+            groups = stats.get("groups")
+            if not groups:
+                good, total = stats["passed"], stats["total"]
+                groups = {
+                    "legacy": {
+                        "counts": {
+                            "passed": good,
+                            "failed": total - good,
+                            "unavailable": stats["unknown"],
+                        },
+                        "points": stats["points"],
+                        "timings": {},
+                    }
+                }
+            for kind, mode in modes.items():
+                group = groups.get(kind)
+                if not group:
+                    continue
+                summary = incident_timeline.outcome_summary(group["counts"])
+                lines.append(f"{title} · {mode} · {summary}")
+                if token != selected:
+                    continue
+                values = [v for v in group["points"] if v is not None]
+                if values and not self.points:
+                    self.points = group["points"]
                     lines.append(
-                        f"{title} · {values[0]:.0f} ms in 1 measured hour"
+                        f"Chart · {values[0]:g} ms in 1 measured hour"
                         if len(values) == 1
-                        else f"Hourly means for {title} · {min(values):.0f}–{max(values):.0f} ms across {len(values)} hours"
+                        else f"Chart · hourly means {min(values):.1f}–{max(values):.1f} ms across {len(values)} hours"
                     )
+                for key in ("elapsed", "dns_ms", "tcp_ms", "tls_ms", "http_ms"):
+                    timing = group["timings"].get(key)
+                    if timing:
+                        stage = "Response" if key == "elapsed" else key[:-3].upper()
+                        n = timing["count"]
+                        lines.append(
+                            f"{stage} · median {timing['median']:.1f} ms · p95 {timing['p95']:.1f} ms · {n} reading{'s' if n != 1 else ''}"
+                        )
+        lines.append(
+            "Response includes HTTP replies. Each stage counts completed measurements only. The 95th percentile (p95) shows slower readings."
+        )
         lines.append(
             "Alerts after two regular failures · "
             + ("On" if d.get("alerts") else "Off · change in Settings")
