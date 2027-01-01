@@ -37,7 +37,10 @@ import contextlib
 import sys
 import threading
 import uuid
+from functools import cache
 from typing import Callable, Optional, Protocol
+
+from . import notification_links
 
 STATUS_QUEUED = "queued"
 STATUS_DENIED = "denied"
@@ -55,7 +58,9 @@ _AUTH_DENIED = "denied"
 
 
 class Backend(Protocol):
-    """The two calls this module needs from UserNotifications."""
+    """The calls this module needs from UserNotifications."""
+
+    def install_handler(self, handler: Callable[[str], None]) -> object: ...
 
     def request_authorization(self, handler: Callable[[bool, Optional[str]], None]) -> None: ...
 
@@ -78,6 +83,9 @@ _auth_state = _AUTH_UNKNOWN
 _auth_request: Optional[object] = None
 _held: list[tuple[str, str, str, Optional[str]]] = []
 _last_outcome = ""
+# UNUserNotificationCenter.delegate is weak. Retain it through cold launches
+# and subsequent posts, which each get a fresh backend for the same center.
+_response_delegate: Optional[object] = None
 
 
 def _log(message: str) -> None:
@@ -113,6 +121,79 @@ def has_app_bundle(bundle_fn: BundleFn = _main_bundle) -> bool:
     return not (str(identifier).startswith("org.python.") or "/Python.framework/" in str(path))
 
 
+def _receive(
+    response,
+    default_action: str,
+    handler: Callable[[str], None],
+    dispatch: Callable[[Callable[[], None]], None],
+    done: Callable[[], None],
+) -> None:
+    """Route only a click on the notification itself. Never route a dismissal."""
+    try:
+        if response.actionIdentifier() != default_action:
+            return
+        key = str(response.notification().request().identifier())
+        if not notification_links.valid(key):
+            return
+
+        def open_incident() -> None:
+            try:
+                handler(key)
+            except Exception as exc:  # noqa: BLE001 - do not escape the AppKit queue
+                _log(f"Cannot open incident ({type(exc).__name__})")
+
+        # The response may arrive on a background thread. Copy only the
+        # opaque ID and finish the native callback without waiting for I/O.
+        dispatch(open_incident)
+    except Exception as exc:  # noqa: BLE001 - always acknowledge a native response
+        _log(f"Notification response unavailable ({type(exc).__name__})")
+    finally:
+        done()
+
+
+@cache
+def _delegate_class():
+    import objc
+    from Foundation import NSObject
+
+    # Register against the base class before PyObjC constructs the delegate.
+    # The response block takes no arguments, the presentation block a mask.
+    for method, args in (
+        (b"didReceiveNotificationResponse", {}),
+        (b"willPresentNotification", {1: {"type": objc._C_NSUInteger}}),
+    ):
+        objc.registerMetaDataForSelector(
+            b"NSObject",
+            b"userNotificationCenter:" + method + b":withCompletionHandler:",
+            {
+                "arguments": {
+                    4: {
+                        "callable": {
+                            "retval": {"type": b"v"},
+                            "arguments": {0: {"type": b"^v"}, **args},
+                        }
+                    }
+                }
+            },
+        )
+
+    class NDMNotificationDelegate(NSObject):
+        @objc.typedSelector(b"v@:@@@?")
+        def userNotificationCenter_didReceiveNotificationResponse_withCompletionHandler_(
+            self, center, response, done
+        ):
+            _receive(response, self.default_action, self.handler, self.dispatch, done)
+
+        @objc.typedSelector(b"v@:@@@?")
+        def userNotificationCenter_willPresentNotification_withCompletionHandler_(
+            self, center, notification, done
+        ):
+            # Keep banners available when this menu bar app has focus.
+            done((1 << 3) | (1 << 4))  # List | Banner (macOS 11 and later)
+
+    return NDMNotificationDelegate
+
+
 class _PyObjCBackend:
     """The real UserNotifications calls. Built only inside an app bundle."""
 
@@ -120,6 +201,22 @@ class _PyObjCBackend:
         self._center = center
         self._content_cls = content_cls
         self._request_cls = request_cls
+
+    def install_handler(self, handler: Callable[[str], None]) -> object:
+        import objc
+        from Foundation import NSBundle, NSOperationQueue
+
+        namespace: dict = {}
+        name = "UNNotificationDefaultActionIdentifier"
+        objc.loadBundleVariables(
+            NSBundle.bundleWithPath_(FRAMEWORK_PATH), namespace, [(name, b"@")]
+        )
+        delegate = _delegate_class().alloc().init()
+        delegate.default_action = namespace[name]
+        delegate.handler = handler
+        delegate.dispatch = NSOperationQueue.mainQueue().addOperationWithBlock_
+        self._center.setDelegate_(delegate)
+        return delegate
 
     def request_authorization(self, handler) -> None:
         def completion(granted, error):
@@ -192,6 +289,27 @@ def load_backend() -> Optional[Backend]:
     except Exception as exc:  # noqa: BLE001 - unavailable is a status, not a crash
         _log(f"UserNotifications unavailable ({type(exc).__name__})")
         return None
+
+
+def install_response_handler(
+    handler: Callable[[str], None],
+    *,
+    backend_fn: Optional[BackendFn] = None,
+    bundle_fn: Optional[BundleFn] = None,
+) -> bool:
+    """Install before the application finishes launching, without requesting permission."""
+    global _response_delegate
+    try:
+        if not has_app_bundle(bundle_fn or _main_bundle):
+            return False
+        backend = (backend_fn or load_backend)()
+        if backend is None:
+            return False
+        _response_delegate = backend.install_handler(handler)
+        return True
+    except Exception as exc:  # noqa: BLE001 - ordinary alerts remain usable
+        _log(f"Notification click handler unavailable ({type(exc).__name__})")
+        return False
 
 
 def _record(outcome: str) -> None:
@@ -309,9 +427,10 @@ def post(
 
 
 def _reset_for_tests() -> None:
-    global _auth_state, _auth_request, _last_outcome
+    global _auth_state, _auth_request, _last_outcome, _response_delegate
     with _lock:
         _auth_state = _AUTH_UNKNOWN
         _auth_request = None
         _held.clear()
     _last_outcome = ""
+    _response_delegate = None

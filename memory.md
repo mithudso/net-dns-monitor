@@ -953,3 +953,32 @@ The running 1.4 session has pending user edits and was left intact.
 
 Delivery checkpoint: confirm the PR checks and merged tree on the default
 branch, then close the project task with the merge and verification receipt.
+
+## v49 - 2027-01-01 - Incident follow-up
+
+Delta: 1
+
+Implemented the eight 1.6 recommendations. An intermediate HTTP reply
+leaves a confirmed service incident open for a scheduled follow-up.
+The menu shows current application problems. Named groups reuse configured
+readings. Activation opens a saved incident through a private notification
+ID. Control–Option–Command–F toggles the reported freeze independently
+of the minute of diagnostics. Replay and reviewed PDF text include observed
+network changes, before/after comparisons, symptom timing and recovery
+evidence. DNS names stay local to the live retest. Unknown results, gaps
+and manual tests cannot establish a successful scheduled recovery.
+
+Offline application checks passed 3,833 tests with the optional supervisor
+comparison skipped. DevSearch passed 70 tests and the storefront passed 10.
+Ruff, formatting, documentation counts and the static source map passed.
+The documented standalone Python 3.14.7 toolchain fixed the Python 3.13.12
+packaging linkage issue. Local ad hoc Free and Premium 1.6 (8) and sandbox
+1.6 (9) builds passed signing and import checks. Synthetic callbacks exercised
+the native shortcut and notification bridges. A packaged comparison exposed
+a WinAnsi failure for the arrow in PDF output. The preview spells it out
+before review, with regression tests for DNS, service and symptom exports.
+No real user notifications,
+keystrokes, installation, network changes or public submission.
+
+Delivery checkpoint: confirm final PR checks and the merged master tree,
+then close the project task. Keep the existing installed session intact.

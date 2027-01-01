@@ -1154,6 +1154,9 @@ class NetDnsMonitorApp(rumps.App):
         self._refresh_consent_menu()
         self._refresh_failover_menu()
         self.reliability = ReliabilityController(self)
+        from netdnsmonitor import user_notify
+
+        user_notify.install_response_handler(self._open_notice)
         self._poll_results = queue.Queue()
         self._poll_thread = None
         self._last_poll_at = None
@@ -1430,11 +1433,18 @@ class NetDnsMonitorApp(rumps.App):
         try:
             # Process queued power events before accepting or starting work.
             self.reliability.drain(self)
+            activity = self.reliability.activity
             if mark:
                 self._capture.mark(self)
             else:
                 self._capture.tick(self)
             title = self._capture.status() or "I'm having a problem"
+            if activity.freeze:
+                title = "Working again" + (
+                    f" · {self._capture.status()}" if self._capture.status() else ""
+                )
+            if getattr(self, "_freeze_shortcut", None):
+                title += "   ⌃⌥⌘F"
             if self._stall_item.title != title:
                 self._stall_item.title = title
         except Exception as exc:  # noqa: BLE001 - keep both timers and the menu usable
@@ -1503,6 +1513,8 @@ class NetDnsMonitorApp(rumps.App):
             self._tick_failures += 1
             try:
                 from netdnsmonitor.observations import marker
+
+                self.reliability.activity.finish_notice_poll(self)
 
                 self.reliability.activity.add(
                     self, marker(time.time(), "unknown", "Check unavailable")
@@ -1699,7 +1711,9 @@ class NetDnsMonitorApp(rumps.App):
 
     def _episode_notice(self):
         if self._notice_id is None:
-            self._notice_id = "incident-" + uuid.uuid4().hex
+            from netdnsmonitor import notification_links
+
+            self._notice_id = notification_links.identifier()
         return self._notice_id
 
     def _open_incident(self, started_at, classification, probe):
@@ -1720,6 +1734,7 @@ class NetDnsMonitorApp(rumps.App):
         # Only the confirmed edge can upgrade a ping warning to an outage.
         # Keep arbitrary hosts, diagnostic output and network names off the lock screen.
         dns = classification == "dns"
+        self.reliability.activity.awaiting_poll = self._episode_notice()
         alert.notify(
             "Check DNS and VPN settings in Overview."
             if dns
@@ -2053,6 +2068,24 @@ class NetDnsMonitorApp(rumps.App):
             stats=stats,
             ping_down=ping_down,
         )
+        issues = self.reliability.activity.menu_issues(self)
+        if issues:
+            probe = self.state_machine.last_probe or {}
+            if (
+                flap_gate.state == "healthy"
+                and not flap_gate.consecutive_failures
+                and not ping_down
+                and not resolution_failed
+                and not probe.get("dns_notice")
+                and probe.get("external_reachable") is True
+                and probe.get("dns_ok") is True
+                and self._last_poll_at
+                and 0
+                <= time.time() - self._last_poll_at
+                <= max(60, 2 * self.config["poll_interval_seconds"])
+            ):
+                self.title = f"{stats} 🟡 Internet OK"
+            self.title += f" · {issues} app issue" + ("s" if issues > 1 else "")
         if self.config.get("menu_sparkline"):
             from netdnsmonitor.replay import sparkline
 
@@ -3782,8 +3815,22 @@ class NetDnsMonitorApp(rumps.App):
             return outcome
         return f"ok: opened {url}"
 
+    def _open_notice(self, identifier: str) -> None:
+        self.reliability.activity.open_notice(self, identifier)
+
+    def show_notice_incident(self, marker) -> None:
+        self.open_dashboard()
+        if marker is None:
+            self._dashboard.select_overview()
+            self.reliability.message = "No saved incident for this alert. The warning may be unconfirmed or the history expired."
+            self.reliability.refresh(self, force=True)
+        else:
+            self._dashboard.pages.select_incident(marker, "Notification incident", None)
+
     def mark_stall(self, _sender=None):
         self._capture_tick(mark=True)
+        if self._dashboard:
+            self.reliability.refresh(self, force=True)
 
     def show_recap(self, _sender=None):
         self.open_dashboard()
@@ -4014,12 +4061,15 @@ class NetDnsMonitorApp(rumps.App):
 
     # --- router ------------------------------------------------------------
 
-    def _notify(self, subtitle: str, message: str):
+    def _notify(self, subtitle: str, message: str, *, identifier: str | None = None):
         """A notification that cannot raise into a menu callback."""
         try:
-            if subtitle == "Connection recovered" and self._notice_id:
+            if identifier or (subtitle == "Connection recovered" and self._notice_id):
                 alert.notify(
-                    message, title=alert.APP_NAME, subtitle=subtitle, identifier=self._notice_id
+                    message,
+                    title=alert.APP_NAME,
+                    subtitle=subtitle,
+                    identifier=identifier or self._notice_id,
                 )
             else:
                 alert.notify(message, title="Net/DNS Monitor", subtitle=subtitle)
@@ -4283,7 +4333,17 @@ def main(
         except Exception:  # noqa: BLE001 - stderr already has it; still exit 2
             traceback.print_exc()
         sys.exit(2)
-    app.run()
+    if isinstance(app, NetDnsMonitorApp):
+        from netdnsmonitor import freeze_shortcut
+
+        app._freeze_shortcut = freeze_shortcut.install(app.mark_stall)
+        try:
+            app.run()
+        finally:
+            if app._freeze_shortcut:
+                app._freeze_shortcut.close()
+    else:
+        app.run()
 
 
 if __name__ == "__main__":

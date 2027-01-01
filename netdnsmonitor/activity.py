@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from collections import deque
 
-from netdnsmonitor import application_health, incident_replay, replay
+from netdnsmonitor import (
+    application_health,
+    incident_evidence,
+    incident_replay,
+    notification_links,
+    replay,
+)
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
+from netdnsmonitor.monitoring_profiles import present_profiles
 from netdnsmonitor.repair_history import describe_repairs, repair_label
 from netdnsmonitor.service_monitor import ServiceMonitor, vpn_guidance
 
@@ -101,6 +109,15 @@ class Activity:
         self._saved_failures = {}
         self.generation = 0
         self.notified = {}
+        self.freeze = None
+        self.link_state = {}
+        self.last_roam = None
+        self._notice_links = deque(maxlen=512)
+        self._service_notices = {}
+        self._network_notice = None
+        self.awaiting_poll = None
+        self._saving_notices = set()
+        self._selected_notice = None
         self.awake = True
         self.last_wake = 0
         self.sleep_observers = []
@@ -112,7 +129,7 @@ class Activity:
 
     def invalidate_services(self):
         self.generation += 1
-        self.timeline.streaks.clear()
+        self.timeline.reset()
         self.services = []
         self.service_key = None
         self.service_at = self.reload_at = 0
@@ -123,6 +140,7 @@ class Activity:
         self.retest = None
         self.failure_starts.clear()
         self._saved_failures.clear()
+        self._service_notices.clear()
 
     def power_events(self, app):
         """Use wall time for dates, explicit power notifications for sleep."""
@@ -147,6 +165,9 @@ class Activity:
     def power(self, app, wake, now):
         self.invalidate_services()
         self.awake = wake
+        self.link_state = {}
+        if not wake:
+            self.end_freeze(app, now, interrupted=True)
         app.state_machine.interrupt_observations()
         self.latest_action = ""
         app.fault_verdict = None
@@ -185,6 +206,7 @@ class Activity:
             return
         batch = list(self.waiting)
         events = list(self.timeline.waiting)
+        links = list(self._notice_links)
         now = time.time()
         reload = now >= self.reload_at
         profile = _profile(app)
@@ -208,6 +230,15 @@ class Activity:
         def write():
             self.log.append(batch)
             saved = self.timeline.save(events, now, reload=reload)
+            for key, marker, _ in links:
+                try:
+                    if not isinstance(marker, tuple):
+                        marker = notification_links.network_marker(self.log, marker)
+                    if marker is not None:
+                        notification_links.save(self.log, key, marker, now)
+                except (sqlite3.Error, OSError, ValueError):
+                    # A failed shortcut cannot invalidate the recorded measurements.
+                    continue
             if closing or reload:
                 incident_replay.retain(self.log, closing, beats, now)
             if not reload:
@@ -246,9 +277,12 @@ class Activity:
             if e.prior_failures == 1
             and timeline.failed_service_result(e.result)
             and e.service in self.failure_starts
+            and e.incident_at == self.failure_starts[e.service]
             and e.at > self.failure_starts[e.service]
         }
-        if app.reliability._start("record", write, (bool(events), confirmed)):
+        if app.reliability._start("record", write, (bool(events), confirmed, links)):
+            self._saving_notices.update(key for key, _, _ in links)
+            self._notice_links.clear()
             self.waiting.clear()
             self.timeline.waiting.clear()
             if reload:
@@ -307,12 +341,24 @@ class Activity:
                 self.capture_start = self.capture_network = None
 
     def complete(self, app, name, result, meta, error):
-        if name == "power":
+        if name == "notification":
+            if meta != self._selected_notice:
+                self._resolve_notice(app)
+            else:
+                self._selected_notice = None
+                app.show_notice_incident(result if not error else None)
+        elif name == "power":
             self.power(app, result, meta)
         elif name == "retest":
             self._finish_retest(app, result, meta, error)
         elif name == "record":
-            has_events, confirmed = meta
+            has_events, confirmed, links = meta
+            for key, _, message in links:
+                self._saving_notices.discard(key)
+                if self._selected_notice == key:
+                    self._resolve_notice(app)
+                if message and app.config.get("service_alerts"):
+                    app._notify("Application health", message, identifier=key)
             if error:
                 self.failure_starts.clear()
                 self._saved_failures.clear()
@@ -372,12 +418,12 @@ class Activity:
                 return True
             extra = len(meta) > 3 and meta[3]
             if error and not extra:
-                self.timeline.streaks.clear()
+                self.timeline.reset()
             rows, note = ([], "Service checks unavailable.") if error else result
             at = time.time()
             aliases = timeline.service_ids(app.config.get("service_checks", []))
             if aliases != self.aliases:
-                self.timeline.streaks.clear()
+                self.timeline.reset()
             cadence = app.config["poll_interval_seconds"]
             if not extra:
                 prior = (
@@ -406,17 +452,77 @@ class Activity:
                 extra=extra,
             )
             if not extra:
-                self.failure_starts = {
-                    token: at if streak[0] == 1 else self.failure_starts.get(token, at)
-                    for token, streak in self.timeline.streaks.items()
-                    if streak[0] and streak[1] == at
+                self.failure_starts = self.timeline.failure_starts()
+                if app.config.get("service_alerts"):
+                    for message, marker in zip(notices, self.timeline.notice_markers, strict=True):
+                        key = self._service_notices.get(marker) or notification_links.identifier()
+                        self._service_notices[marker] = key
+                        self._notice_links.append((key, marker, message))
+                self._service_notices = {
+                    marker: key
+                    for marker, key in self._service_notices.items()
+                    if self.failure_starts.get(marker[1]) == marker[0]
                 }
             self.flush(app)
-            if app.config.get("service_alerts") and notices:
-                app._notify("Application health", " ".join(notices))
         else:
             return False
         return True
+
+    def open_notice(self, app, identifier):
+        self._selected_notice = identifier
+        self._resolve_notice(app)
+
+    def _resolve_notice(self, app):
+        key = self._selected_notice
+        if (
+            key == self.awaiting_poll
+            or key in self._saving_notices
+            or any(pending == key for pending, _, _ in self._notice_links)
+        ):
+            return
+        app.reliability._start(
+            "notification", lambda: notification_links.resolve(self.log, key, time.time()), key
+        )
+
+    def end_freeze(self, app, at: float, *, interrupted: bool = False) -> None:
+        if not self.freeze:
+            return
+        start, network = self.freeze
+        self.freeze = None
+        if interrupted or network != _identity(app) or not 0 <= at - start <= 30 * obs.DAY:
+            result = "End unconfirmed"
+        else:
+            result = f"Working again · {at - start:.0f} s reported"
+        self.timeline.add(timeline.Event(at, network, "Symptom", result, incident_at=start))
+        app.reliability.message = f"{result}. Scheduled checks determine recovery."
+        self.flush(app)
+
+    def mark_during_capture(self, app, at: float) -> None:
+        # Keep an existing sampling window and its close event intact.
+        if self.awake and not self.freeze:
+            self.freeze = (at, _identity(app))
+            self.timeline.add(timeline.Event(at, _identity(app), "Symptom", "Freeze reported"))
+            self.flush(app)
+
+    def menu_issues(self, app) -> int:
+        if (
+            not app.config.get("service_checks")
+            or not self.awake
+            or self.service_key != _identity(app)
+        ):
+            return 0
+        if (
+            not 0
+            <= time.time() - self.service_at
+            <= max(60, 2 * app.config["poll_interval_seconds"])
+        ):
+            return 0
+        if not _can_sample(app):
+            return 0
+        return sum(
+            row.get("ok") is False or token in self.slow
+            for token, row in zip(self.aliases, self.services, strict=False)
+        )
 
     def note_repair(self, network, report):
         """Bind to the path at execution. Never move an action to another profile."""
@@ -474,6 +580,15 @@ class Activity:
             self.invalidate_services()
             self.notified.clear()
             self.recap = ""
+        if self.freeze and self.freeze[1] != network:
+            self.end_freeze(app, now, interrupted=True)
+        if row["status"] in obs.INTERRUPTED:
+            key = getattr(app, "_notice_id", None)
+            if key and key != self._network_notice:
+                self._notice_links.append((key, now, None))
+                self._network_notice = key
+        self.finish_notice_poll(app)
+        self._record_changes(app, now, metrics)
         if metrics.get("roamed"):
             row["event"] = row["event"] or "Wi-Fi access point changed"
         self.add(app, row)
@@ -484,6 +599,31 @@ class Activity:
                 app._notify("Connection trend", self.forecast)
                 self.notified[key] = now
         self._services(app, probe)
+
+    def finish_notice_poll(self, app):
+        pending, self.awaiting_poll = self.awaiting_poll, None
+        if pending and self._selected_notice == pending:
+            self._resolve_notice(app)
+
+    def _record_changes(self, app, at, metrics):
+        current = incident_evidence.link_state(_profile(app), metrics)
+        measured = getattr(app.reliability, "performance_at", None)
+        roamed = bool(metrics.get("roamed") and self.last_roam != measured)
+        if roamed:
+            self.last_roam = measured
+        prior = self.link_state
+        if prior and not 0 < at - prior["at"] <= 1.6 * app.config["poll_interval_seconds"]:
+            prior = {}
+        changes = incident_evidence.changes(prior, current, roamed)
+        if self.last_wake and not self.link_state and 0 <= at - self.last_wake <= 300:
+            self.timeline.add(
+                timeline.Event(
+                    self.last_wake, current["network"], "Network change", "Woke from sleep"
+                )
+            )
+        for label in changes:
+            self.timeline.add(timeline.Event(at, current["network"], "Network change", label))
+        self.link_state = dict(current, at=at)
 
     def _services(self, app, probe, *, extra=False):
         cfg = app.config
@@ -498,7 +638,7 @@ class Activity:
             app.reliability._start("services", sample, (*context, extra))
         else:
             self.services = []
-            self.timeline.streaks.clear()
+            self.timeline.reset()
             self.service_note = (
                 "Trust this network before checking configured services." if items else ""
             )
@@ -574,11 +714,13 @@ class Activity:
         network = context[1]
         if error:
             text = "Test unavailable. No change confirmed."
+            details = ["Test unavailable"]
         else:
             probe, rows = result
             text = application_health.retest_result(
-                before, probe, targets, previous, rows, self.references
+                before, probe, targets, previous, rows, self.references, config=app.config
             )
+            details = incident_evidence.diagnostic_lines(before, probe, app.config)
             if context[2] and not targets:
                 text += "\nApplication checks paused on this network."
             if not network:
@@ -587,7 +729,24 @@ class Activity:
                 self.timeline.samples(
                     at, network, targets, rows, app.config["poll_interval_seconds"], extra=True
                 )
-                self.flush(app)
+            for i, token in enumerate(targets):
+                prior = timeline.service_result(previous.get(token) or {})
+                current = timeline.service_result(rows[i] if i < len(rows) else {})
+                self.timeline.add(
+                    timeline.Event(
+                        at,
+                        network,
+                        "Test again",
+                        f"{prior} → {current}",
+                        token,
+                        sample_kind="diagnostic",
+                    )
+                )
+        for line in details:
+            self.timeline.add(
+                timeline.Event(at, network, "Test again", line, sample_kind="diagnostic")
+            )
+        self.flush(app)
         self.retest = (network, at, text)
 
     def service_status(self, app):
@@ -663,7 +822,7 @@ class Activity:
             app._dashboard.select_overview()
 
     def present(self, app, data, actions, policy):
-        actions += ["what_happened", "export_pdf", "mark_stall"]
+        actions += ["what_happened", "export_pdf", "working_again" if self.freeze else "mark_stall"]
         profile = _profile(app)
         profile_text = profile.summary() if profile else ""
         if profile and not app.capabilities.is_app_store:
@@ -755,3 +914,4 @@ class Activity:
             services=services,
             profile_status=profile_text,
         )
+        present_profiles(app, data)

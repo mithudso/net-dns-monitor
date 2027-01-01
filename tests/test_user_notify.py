@@ -6,10 +6,11 @@ signed app -- that needs the GUI session and is the owner's manual check.
 """
 
 import threading
+from types import SimpleNamespace
 
 import pytest
 
-from netdnsmonitor import user_notify
+from netdnsmonitor import notification_links, user_notify
 
 APP_BUNDLE = ("com.example.netdnsmonitor", "/Applications/Net-DNS-Monitor.app")
 
@@ -310,3 +311,97 @@ def test_successive_native_requests_reuse_the_episode_identifier():
         if len(backend.delivered) == 0:
             backend.auth_handler(True, None)
     assert [row[3] for row in backend.delivered] == ["incident-A"] * 3
+
+
+def _response(action, key):
+    request = SimpleNamespace(identifier=lambda: key)
+    notification = SimpleNamespace(request=lambda: request)
+    return SimpleNamespace(notification=lambda: notification, actionIdentifier=lambda: action)
+
+
+def test_native_delegate_click_runs_on_main_queue_and_acknowledges_once():
+    # Exercise the real ObjC selector and block metadata without constructing
+    # a notification center, requesting permission or touching the user's UI.
+    import objc
+
+    objc.loadBundle("UserNotifications", {}, bundle_path=user_notify.FRAMEWORK_PATH)
+    center = SimpleNamespace()
+    center.setDelegate_ = lambda d: setattr(center, "delegate", d)
+    backend = user_notify._PyObjCBackend(center, None, None)
+    delivered, queued, completed = [], [], []
+    assert user_notify.install_response_handler(
+        delivered.append, backend_fn=lambda: backend, bundle_fn=lambda: APP_BUNDLE
+    )
+    delegate = center.delegate
+    assert user_notify._response_delegate is delegate
+    assert user_notify._auth_state == user_notify._AUTH_UNKNOWN
+    delegate.dispatch = queued.append
+    click = delegate.userNotificationCenter_didReceiveNotificationResponse_withCompletionHandler_
+    present = delegate.userNotificationCenter_willPresentNotification_withCompletionHandler_
+    assert len(click.__metadata__()["arguments"][4]["callable"]["arguments"]) == 1
+    assert len(present.__metadata__()["arguments"][4]["callable"]["arguments"]) == 2
+    key = notification_links.identifier()
+    click(None, _response(delegate.default_action, key), lambda: completed.append("click"))
+    assert not delivered and completed == ["click"]
+    queued.pop()()
+    assert delivered == [key]
+    present(None, None, completed.append)
+    assert completed == ["click", 24]
+
+
+@pytest.mark.parametrize(
+    ("action", "key"),
+    [
+        ("dismissed", "incident-" + "7" * 32),
+        ("open", "incident-../../private.example"),
+        ("open", "incident-" + "0" * 33),
+        ("open", "unrelated"),
+    ],
+)
+def test_dismissed_unrelated_and_invalid_responses_are_only_acknowledged(action, key):
+    queued, completed = [], []
+    user_notify._receive(
+        _response(action, key), "open", pytest.fail, queued.append, lambda: completed.append(1)
+    )
+    assert not queued and completed == [1]
+
+
+def test_response_failure_does_not_raise_or_log_native_error_text(capsys):
+    completed = []
+
+    def fail(*_):
+        raise OSError("private.example")
+
+    def immediate(callback):
+        callback()
+
+    for dispatch in (fail, immediate):
+        user_notify._receive(
+            _response("open", notification_links.identifier()),
+            "open",
+            fail,
+            dispatch,
+            lambda: completed.append(1),
+        )
+    assert completed == [1, 1]
+    err = capsys.readouterr().err
+    assert "OSError" in err and "private.example" not in err
+
+
+def test_click_delegate_unavailable_does_not_block_launch_or_send(capsys):
+    attempts = []
+
+    def fail():
+        attempts.append(1)
+        raise ValueError("private.example")
+
+    assert not user_notify.install_response_handler(
+        pytest.fail, backend_fn=fail, bundle_fn=lambda: (None, None)
+    )
+    assert not attempts
+    assert not user_notify.install_response_handler(
+        pytest.fail, backend_fn=fail, bundle_fn=lambda: APP_BUNDLE
+    )
+    assert attempts == [1]
+    assert "private.example" not in capsys.readouterr().err
+    assert post(FakeBackend()) == user_notify.STATUS_QUEUED

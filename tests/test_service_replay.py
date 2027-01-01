@@ -228,3 +228,91 @@ def test_only_latest_hundred_application_incidents_are_selectable(timeline):
     assert len(choices) == 100
     assert choices[0][0] == (NOW - 9000 + 70 * 102, "token1")
     assert not read(timeline, (NOW - 9000, "token1"))["preview"]
+
+
+@pytest.mark.parametrize("status", [302, 401, 403, 405])
+def test_intermediate_http_reply_keeps_one_pending_recovery(timeline, status):
+    marker = (AT, "token1")
+    assert not timeline.samples(AT, HOME, TEAM, [FAIL], 30)
+    assert timeline.failure_starts() == {"token1": AT}
+    assert timeline.samples(AT + 30, HOME, TEAM, [FAIL], 30)
+    assert timeline.notice_markers == [marker]
+    reply = dict(ok=None, stage="HTTP", status=status)
+    assert not timeline.samples(AT + 60, HOME, TEAM, [reply], 30)
+    assert timeline.streaks["token1"].failures == 0
+    assert timeline.failure_starts() == {"token1": AT}
+    assert not timeline.samples(AT + 70, HOME, TEAM, [OK], 30, extra=True)
+    pending = read(timeline, marker)["preview"]
+    assert "Recovery unconfirmed" in pending and f"HTTP {status}" in pending
+    # Repeated inconclusive replies and further failures are not a new incident.
+    for offset, row in [(90, reply), (120, FAIL), (150, FAIL)]:
+        assert not timeline.samples(AT + offset, HOME, TEAM, [row], 30)
+    assert timeline.samples(AT + 180, HOME, TEAM, [OK], 30) == [
+        "Teams responded again. Recovery time uncertain."
+    ]
+    assert timeline.notice_markers == [marker]
+    assert not timeline.failure_starts()
+    assert not timeline.samples(AT + 210, HOME, TEAM, [OK], 30)
+    assert not timeline.notice_markers
+    assert timeline.recap(NOW, HOME, TEAM).count("Recovery time uncertain") == 1
+    history = read(timeline, marker)
+    assert [key for key, _ in history["captures"]] == [marker]
+    assert history["preview"] == read(events.Timeline(timeline.log), marker)["preview"]
+    for text in (history["history"], history["preview"]):
+        assert f"HTTP {status}" in text
+        assert "4 failed regular checks" in text
+        assert "responded again" in text and "Recovery time uncertain" in text
+        assert "consecutive failed regular checks" not in text
+        assert "measured downtime" not in text
+
+
+def test_redirect_then_pass_keeps_correct_marker_for_parallel_services(timeline):
+    aliases = {**TEAM, "token2": "Zoom"}
+    reply = dict(ok=None, stage="HTTP", status=302)
+    for offset, rows in [(0, [FAIL, OK]), (30, [FAIL, OK]), (60, [reply, FAIL])]:
+        timeline.samples(AT + offset, HOME, aliases, rows, 30)
+    notices = timeline.samples(AT + 90, HOME, aliases, [OK, FAIL], 30)
+    assert notices[0] == "Teams responded again. Recovery time uncertain."
+    assert "Zoom failed two checks" in notices[1]
+    assert timeline.notice_markers == [(AT, "token1"), (AT + 60, "token2")]
+    assert timeline.failure_starts() == {"token2": AT + 60}
+    assert "Recovery time uncertain" in timeline.recap(NOW, HOME, aliases)
+    preview = read(timeline, (AT, "token1"))["preview"]
+    assert "HTTP 302" in preview and "Recovery time uncertain" in preview
+    assert "Recovery unconfirmed" in read(timeline, (AT + 60, "token2"))["preview"]
+
+
+@pytest.mark.parametrize("reason", ["pause", "missing", "unmeasured", "reset", "change", "gap"])
+def test_neutral_reply_does_not_bridge_sampling_breaks(timeline, reason):
+    for offset, row in [(0, FAIL), (30, FAIL), (60, dict(ok=None, stage="HTTP", status=401))]:
+        timeline.samples(AT + offset, HOME, TEAM, [row], 30)
+    if reason == "reset":
+        timeline.reset()
+    elif reason in {"pause", "missing", "unmeasured"}:
+        stage = "VPN" if reason == "pause" else "Check"
+        rows = [] if reason == "missing" else [dict(ok=None, stage=stage)]
+        timeline.samples(AT + 75, HOME, TEAM, rows, 30)
+    at = AT + (110 if reason == "gap" else 90)
+    assert not timeline.samples(at, "other" if reason == "change" else HOME, TEAM, [OK], 30)
+    assert not timeline.notice_markers
+    assert "Responding again" not in timeline.recap(NOW, HOME, TEAM)
+    assert "Recovery unconfirmed" in read(timeline, (AT, "token1"))["preview"]
+
+
+@pytest.mark.parametrize("boundary", ["sleep", "other network", "legacy"])
+def test_saved_follow_up_requires_an_uninterrupted_visit_and_explicit_link(timeline, boundary):
+    reply = dict(ok=None, stage="HTTP", status=302)
+    for i, row in enumerate((FAIL, FAIL, reply, OK)):
+        timeline.samples(AT + 30 * i, HOME, TEAM, [row], 30)
+    read(timeline)
+    if boundary == "legacy":
+        # Version 1.5 did not save whether a reset occurred after the redirect.
+        with timeline.log._db() as db, db:
+            db.execute("UPDATE timeline SET incident_at=NULL")
+    elif boundary == "sleep":
+        timeline.log.append([observations.marker(AT + 70, "sleep", "Asleep")])
+    else:
+        timeline.log.append([poll(AT + 70, "other"), poll(AT + 80)])
+    preview = read(timeline, (AT, "token1"))["preview"]
+    assert "Recovery unconfirmed" in preview
+    assert "responded again" not in preview

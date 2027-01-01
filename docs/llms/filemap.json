@@ -912,6 +912,14 @@
     "provenance": "[src: \"netdnsmonitor/forensic_log.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/freeze_shortcut.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/freeze_shortcut.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/graphs.py",
     "role": "source",
     "importance": "normal",
@@ -942,6 +950,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/history.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/incident_evidence.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/incident_evidence.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/incident_history.py",
@@ -1032,6 +1048,14 @@
     "provenance": "[src: \"netdnsmonitor/mini_window.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/monitoring_profiles.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/monitoring_profiles.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/net_stats.py",
     "role": "source",
     "importance": "normal",
@@ -1054,6 +1078,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/network_profiles.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/notification_links.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/notification_links.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/notifications.py",
@@ -2392,6 +2424,14 @@
     "provenance": "[src: \"tests/test_forensic_log.py\"#L1]"
   },
   {
+    "path": "tests/test_freeze_shortcut.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_freeze_shortcut.py\"#L1]"
+  },
+  {
     "path": "tests/test_graphs.py",
     "role": "test",
     "importance": "ordinary",
@@ -2422,6 +2462,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_history.py\"#L1]"
+  },
+  {
+    "path": "tests/test_incident_evidence.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_incident_evidence.py\"#L1]"
   },
   {
     "path": "tests/test_incident_history.py",
@@ -2584,6 +2632,14 @@
     "provenance": "[src: \"tests/test_mini_window.py\"#L1]"
   },
   {
+    "path": "tests/test_monitoring_profiles.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_monitoring_profiles.py\"#L1]"
+  },
+  {
     "path": "tests/test_net_stats.py",
     "role": "test",
     "importance": "ordinary",
@@ -2614,6 +2670,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_network_profiles.py\"#L1]"
+  },
+  {
+    "path": "tests/test_notification_links.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_notification_links.py\"#L1]"
   },
   {
     "path": "tests/test_notifications.py",

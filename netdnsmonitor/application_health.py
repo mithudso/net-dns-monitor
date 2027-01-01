@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from statistics import median
 
 from netdnsmonitor import incident_timeline as timeline
+from netdnsmonitor.incident_evidence import dns_comparisons
 from netdnsmonitor.observations import DAY, Log, number
 
 # The presets check one endpoint each. Do not infer app roles from a
@@ -88,7 +89,7 @@ def compare(
 
 
 def describe(aliases: dict, rows: list[dict], slow: dict, streaks: dict) -> tuple[str, dict]:
-    failures, warnings, affected = [], [], {}
+    failures, warnings, affected, passed = [], [], {}, []
     for (token, label), row in zip(aliases.items(), rows, strict=False):
         if row.get("ok") is False:
             n = streaks.get(token, (0,))[0]
@@ -99,13 +100,24 @@ def describe(aliases: dict, rows: list[dict], slow: dict, streaks: dict) -> tupl
                     affected.setdefault(use, []).append(label)
         elif token in slow:
             warnings.append(f"{label} slower than usual · {slow[token]}")
+        elif row.get("ok") is True:
+            passed.append(label)
     summary = timeline.service_summary(rows)
+    if failures and passed:
+        warnings.append("Endpoint checks passed · " + ", ".join(passed))
     text = "\n".join([f"Applications · {summary}", *failures, *warnings])
     return text, {use: ", ".join(names) for use, names in affected.items()}
 
 
 def retest_result(
-    before: dict, after: dict, aliases: dict, old: dict, rows: list[dict], refs: dict
+    before: dict,
+    after: dict,
+    aliases: dict,
+    old: dict,
+    rows: list[dict],
+    refs: dict,
+    *,
+    config: dict | None = None,
 ) -> str:
     """Compare a manual test to its original readings, retaining unknowns."""
 
@@ -116,7 +128,7 @@ def retest_result(
         f"{name} {state(before.get(key))} → {state(after.get(key))}"
         for name, key in (("Internet", "external_reachable"), ("DNS", "dns_ok"))
     ]
-    lines = [" · ".join(parts)]
+    lines = [" · ".join(parts), *dns_comparisons(before, after, config, private=True)]
     for i, (token, label) in enumerate(aliases.items()):
 
         def reading(row):

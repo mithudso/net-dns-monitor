@@ -18,6 +18,7 @@ dns_controls: ["www.apple.com", "www.microsoft.com"]
 # Optional checks contact the chosen hosts on trusted networks in direct
 # editions and on all networks in the App Store edition. Never add credentials.
 service_checks: []
+monitoring_profiles: []  # e.g. ["Work=teams+dns+vpn", "Calls=zoom+teams"]. No extra checks.
 service_alerts: false   # Local notifications for configured services only.
 weekly_reports: true   # Automatically save weekly summaries on this Mac.
 adaptive_capture: false   # Recheck for one minute after sustained ping problems.
