@@ -807,7 +807,9 @@ notification and updated the guides, defaults and static source maps.
 See [the review](docs/repo-bootstrap-audit-2026-12-31.md) for evidence,
 uncertified paths and remaining limits. No semantic work or live repairs.
 
-Final local checks passed 3,535 app tests, 70 DevSearch tests and 10
+The first macOS CI run found two system search buttons without help.
+Explicit search and clear controls now preserve tooltips across layouts.
+Final local checks passed 3,536 app tests, 70 DevSearch tests and 10
 storefront tests. The optional supervisor comparison lacked its reference
 package. Ruff, documentation, hidden AppKit and PDFKit checks passed.
 Both direct images and the sandboxed build with probe were local ad-hoc

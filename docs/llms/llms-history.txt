@@ -1,5 +1,5 @@
 # net-dns-monitor — dated history retrieval map
-> Source: repository worktree · remote URL omitted @ 3a2773c dirty
+> Source: repository worktree · remote URL omitted @ cdb469e dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
 > Census: 351 enumerated / 0 deep-read / 351 shallow · partial: census only; no deep cards or executable inventory
 

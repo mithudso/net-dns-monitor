@@ -322,16 +322,19 @@ class DashboardPages:
         self.period = self._segments(
             p, "history_period", "History period", ("Day", "Week", "Month"), 1
         )
+        # NSSearchField can recreate its private buttons after layout, losing
+        # their help. Own both controls so their labels and tips survive resizing.
         self.query = self._wire(
             p,
-            self.a.NSSearchField.alloc().init(),
+            self.a.NSTextField.alloc().init(),
             "history_search",
             "Search incidents",
             "Filter incidents by text. Press Return to apply.",
         )
         self.query.setPlaceholderString_("Search incidents")
-        self.query.setSendsWholeSearchString_(True)
+        self.query.setBezelStyle_(self.a.NSTextFieldRoundedBezel)
         self.query.setDelegate_(self.host)
+        self._button(p, "history_clear", "Clear search", "Show all incidents in this period.")
         self._button(p, "history_refresh", "Refresh", "Refresh this period and search.")
         self.history_status = self._label(p, "Choose a period or search for an incident.", 13)
         self.history = self._pane(p, text_view, "Filtered incident history", "No history loaded.")
@@ -400,6 +403,9 @@ class DashboardPages:
         if identifier == "navigation":
             self.show_page(PAGES[self.navigation.selectedSegment()])
             return None
+        if identifier == "history_clear":
+            self.query.setStringValue_("")
+            identifier = "history_refresh"
         if identifier in ("history_period", "history_search", "history_refresh"):
             self.filters_changed()
             self.history_status.setStringValue_("Reading incident history…")
@@ -630,13 +636,13 @@ class DashboardPages:
         _place(self.history_title, 0, 0, width, 36)
         y = self.activity.layout(42, width)
         y = _paragraph(self.incident_title, 0, y, width) + 6
-        _place(self.query, 0, y + 1, width - 365, 30)
-        # AppKit can create the search field's accessory buttons lazily on resize.
-        self.query.layoutSubtreeIfNeeded()
-        for accessory in self.query.subviews():
-            if isinstance(accessory, self.a.NSButton) and not accessory.toolTip():
-                ui_style.tip(accessory, "Search the incident history or clear the current filter.")
-        _place(self.period, width - 355, y, 240, 32)
+        stacked = width < 680
+        search_width = width if stacked else width - 365
+        _place(self.query, 0, y + 1, search_width - 130, 30)
+        _place(self.buttons["history_clear"], search_width - 120, y, 120, 32)
+        if stacked:
+            y += 40
+        _place(self.period, 0 if stacked else width - 355, y, 240, 32)
         _place(self.buttons["history_refresh"], width - 105, y, 105, 32)
         y = _paragraph(self.history_status, 0, y + 40, width) + 10
         split = width >= 900

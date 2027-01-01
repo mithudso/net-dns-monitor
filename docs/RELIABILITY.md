@@ -133,7 +133,8 @@ with `recovery_notifications`.
 ## Review and share an incident
 
 Select **Day**, **Week** or **Month** for the last 24 hours, 7 days or
-30 days. Enter search terms and press Return or **Refresh**. Review the
+30 days. Enter search terms and press Return or **Refresh**. **Clear search**
+keeps the selected period and resets the reviewed preview. Review the
 readings before detection, steps, rechecks, peer observations and recovery
 when present. A possible report matched by time is only a lead. Episode spans combine overlaps and omit ping-only events. Spans can include
 unobserved time. Use the separate coverage calculation for measured downtime.

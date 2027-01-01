@@ -76,7 +76,10 @@ and host configuration remain owner choices.
 
 After the notification change, the code optimizer reran on all seven
 affected inputs. Its 18 review groups ran and all seven files retain
-partial status. The offline suite passed 3,535 tests. The optional
+partial status. The first macOS CI run exposed two AppKit search buttons
+without tooltips. A text field and an explicit **Clear search** button now
+carry their own help and labels. A regression checks spacing, help, period
+selection and preview invalidation. Locally 3,536 app tests passed. The optional
 supervisor comparison skipped because its reference library was absent.
 DevSearch passed 70 tests and the storefront passed 10. Both direct disk
 images and the sandboxed test build with a probe were rebuilt locally.
