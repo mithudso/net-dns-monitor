@@ -433,3 +433,9 @@ Also fix the two identified problems
 Delta: 1
 
 Publish to prod and the app store.
+
+## v45 - 2027-01-01 - Local installation upgrade
+
+Delta: 1
+
+Upgrade my local installed version
