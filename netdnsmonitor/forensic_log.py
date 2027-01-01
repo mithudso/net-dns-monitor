@@ -15,7 +15,7 @@ So an episode opens on the first "down" signal from *either* detector and stays
 open until pings are answered again. The heartbeat supplies the timing, the gate
 supplies the actions, and one document covers both. A gate incident that starts
 while the heartbeat is already down joins the open episode rather than starting
-a second one.
+a second one. A change of network ends observation without a recovery claim.
 
 **Why the journal is append-only and separate from the summary.** Every event is
 appended to a JSONL journal the moment it happens. The summary document is
@@ -52,6 +52,7 @@ from netdnsmonitor.report_storage import _atomic_write
 # groups by these, and a typo'd kind would silently vanish from the document.
 DOWN = "down"
 UP = "up"
+INTERRUPTED = "interrupted"
 STEP = "step"
 OBSERVATION = "observation"
 RECHECK = "recheck"
@@ -75,7 +76,7 @@ def _utc_now() -> datetime:
 
 
 class ForensicRecorder:
-    """Records one open episode at a time and writes it out on recovery."""
+    """Write each episode when recovery is observed or the network changes."""
 
     def __init__(
         self,
@@ -177,18 +178,23 @@ class ForensicRecorder:
                 # observation the journal failed to take.
                 episode["observations_unjournaled"] = episode.get("observations_unjournaled", 0) + 1
 
-        if kind == UP and self._episode is not None:
+        if kind in (UP, INTERRUPTED) and self._episode is not None:
             return self._close(event)
         return None
 
-    def _close(self, up_event: dict) -> Optional[dict]:
+    def _close(self, event: dict) -> Optional[dict]:
         episode = self._episode
         # Cleared before writing, so a failing write cannot leave an episode
         # wedged open and swallow every later outage.
         self._episode = None
-        episode["ended_at"] = up_event["at"]
-        episode["recovered_detector"] = up_event["detector"]
-        episode["duration_seconds"] = _duration_seconds(episode["started_at"], episode["ended_at"])
+        episode["ended_at"] = event["at"]
+        if event["kind"] == INTERRUPTED:
+            episode["recovery_unconfirmed"] = True
+        else:
+            episode["recovered_detector"] = event["detector"]
+            episode["duration_seconds"] = _duration_seconds(
+                episode["started_at"], episode["ended_at"]
+            )
         return self._write_episode(episode)
 
     # --- persistence -------------------------------------------------------
@@ -263,6 +269,7 @@ def _duration_seconds(started_at: str, ended_at: str) -> Optional[float]:
 KIND_HEADINGS = {
     DOWN: "Detected down",
     UP: "Recovered",
+    INTERRUPTED: "Observation ended",
     STEP: "Step",
     OBSERVATION: "Observation",
     RECHECK: "Recheck",
@@ -277,19 +284,32 @@ def render_episode_markdown(episode: dict) -> str:
     being asked of this document is "what happened, in what order, and did it
     help".
     """
+    interrupted = episode.get("recovery_unconfirmed") is True
+    ending = (
+        [
+            f"- **Observation ended:** {episode.get('ended_at', 'unknown')}",
+            "- **Recovery unconfirmed.** The network changed during this episode.",
+        ]
+        if interrupted
+        else [
+            f"- **Back up at:** {episode.get('ended_at', 'still down')}",
+            f"- **Down for:** {_format_duration(episode.get('duration_seconds'))}",
+        ]
+    )
+    heading = "Network observation" if interrupted else "Network down/up episode"
     lines = [
-        f"# Network down/up episode -- {episode.get('started_at', 'unknown')}",
+        f"# {heading} -- {episode.get('started_at', 'unknown')}",
         "",
         f"- **Down at:** {episode.get('started_at', 'unknown')}",
-        f"- **Back up at:** {episode.get('ended_at', 'still down')}",
-        f"- **Down for:** {_format_duration(episode.get('duration_seconds'))}",
+        *ending,
         f"- **First noticed by:** {episode.get('trigger_detector', 'unknown')}",
         f"- **Why that counted as down:** {episode.get('trigger_reason') or 'not recorded'}",
-        f"- **Recovery noticed by:** {episode.get('recovered_detector', 'not recorded')}",
-        "",
-        "## Timeline",
-        "",
     ]
+    if not interrupted:
+        lines.append(
+            f"- **Recovery noticed by:** {episode.get('recovered_detector', 'not recorded')}"
+        )
+    lines.extend(("", "## Timeline", ""))
 
     events = episode.get("events") or []
     steps = [e for e in events if e.get("kind") == STEP]
@@ -319,6 +339,8 @@ def render_episode_markdown(episode: dict) -> str:
                 f"| {_cell(step.get('reason'))} "
                 f"| {_cell(step.get('result'))} |"
             )
+    elif interrupted:
+        lines.append("No remedial step was recorded before the network changed.")
     elif any(e.get("kind") == DOWN and e.get("detector") == "flap_gate" for e in events):
         # An unclassified incident runs no ladder step, so an empty step list
         # alone does not mean the gate never declared an incident.

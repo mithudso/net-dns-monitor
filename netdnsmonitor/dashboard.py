@@ -598,6 +598,10 @@ class DashboardWindow:
             if view is None:
                 continue
             values = series_by_field.get(field) or []
+            cache = self.__dict__.setdefault("_drawn_series", {})
+            key = tuple(values)
+            if cache.get(field) == key:
+                continue
             view.setImage_(
                 render_series_graph(
                     values,
@@ -611,6 +615,7 @@ class DashboardWindow:
                     format_value=None if field == "rtt_ms" else format_bits,
                 )
             )
+            cache[field] = key
 
     def _add_buttons(self, AppKit, content):
         """Primary buttons and category menus, in rows of BUTTON_COLUMNS.
@@ -794,7 +799,7 @@ class DashboardWindow:
         """Apply a partial, main-thread update without resetting the active page."""
         self.pages.set_overview(data)
 
-    def history_filters(self) -> tuple[str, str] | tuple[str, str, str]:
+    def history_filters(self) -> tuple:
         return self.pages.history_filters()
 
     def show(self, activate: bool = True):

@@ -439,3 +439,9 @@ Publish to prod and the app store.
 Delta: 1
 
 Upgrade my local installed version
+
+## v46 - 2027-01-01 - Incident diagnosis and replay
+
+Delta: 1
+
+Implement all recommendations

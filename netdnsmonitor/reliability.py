@@ -15,9 +15,10 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from netdnsmonitor import forensic_log, isp_pdf, observations
+from netdnsmonitor import forensic_log, incident_replay, incident_timeline, isp_pdf, observations
 from netdnsmonitor.activity import Activity
 from netdnsmonitor.incident_history import summarize
+from netdnsmonitor.inspection import add_guidance
 from netdnsmonitor.performance import PerformanceMonitor
 from netdnsmonitor.report_storage import _atomic_write
 
@@ -205,6 +206,8 @@ class ReliabilityController:
         self.setup_status = ""
         self.performance_at = 0.0
         self.performance_key = None
+        self.performance_due = 0.0
+        self.performance_context = None
         self.updater = None
         if not app.capabilities.is_app_store and getattr(sys, "frozen", False):
             from netdnsmonitor import updates
@@ -253,8 +256,15 @@ class ReliabilityController:
         cfg = app.config
         probe = dict(getattr(app.state_machine, "last_probe", None) or {})
         self.activity.poll(app, probe, _ping(app))
-        if cfg["performance_enabled"]:
-            self._sample(app)
+        context = (self.activity.generation, getattr(getattr(app, "profiles", None), "key", None))
+        due = self.performance_context != context or time.monotonic() >= self.performance_due
+        if (
+            cfg["performance_enabled"]
+            and (due or not cfg.get("low_power_mode"))
+            and self._sample(app)
+        ):
+            self.performance_context = context
+            self.performance_due = time.monotonic() + 300
         if cfg["fleet_server_enabled"] and app.capabilities.fleet_reporting:
             self._start("fleet", lambda: _fleet(cfg))
         if (
@@ -282,18 +292,43 @@ class ReliabilityController:
         ):
             self._start("deferred", machine.retry_deferred)
 
-    def _history(self, app, filters, *, preview=False):
+    def _history(self, app, filters, *, preview=False, include_replays=False):
         directory = Path(app.forensic.episodes_dir)
         episode = deepcopy(app.forensic.episode)
         reports = Path(app.config["reports_dir"])
         journal = Path(app.forensic.journal_path)
+        marker = filters[3] if len(filters) > 3 else None
+        labels = dict(self.activity.labels)
+        aliases = incident_timeline.service_ids(app.config.get("service_checks", []))
 
         def read():
             now = datetime.now(timezone.utc)
             scope = filters[2] if len(filters) > 2 else None
+            days = {"day": 1, "week": 7, "month": 30}[filters[1]]
+            end = now.timestamp()
+            choices = {}
+            if include_replays or marker is not None:
+                try:
+                    choices = incident_replay.read(
+                        self.activity.log,
+                        end,
+                        days,
+                        scope,
+                        marker,
+                        labels,
+                        aliases,
+                        preview=preview,
+                    )
+                except Exception:  # noqa: BLE001 - keep the legacy search usable but never fall back for an export
+                    choices = {"captures": [], "history_status": "Measurement history unavailable."}
+                    if marker is not None:
+                        choices.update(history="Cannot read this incident.", preview="")
+                if marker is not None:
+                    return choices
             data = summarize(
                 directory, *filters[:2], episode, reports_dir=reports, journal_path=journal, now=now
             )
+            data.update(choices)
             if scope:
                 # Old episode files have no profile identity. Never assign one
                 # by guessing from a timestamp or a private search term.
@@ -304,8 +339,6 @@ class ReliabilityController:
             preview_blocked = False
             if preview and (scope or data["preview"] or not filters[0].strip()):
                 try:
-                    days = {"day": 1, "week": 7, "month": 30}[filters[1]]
-                    end = now.timestamp()
                     rows = self.activity.log.read(end, 2 * days, predecessor=True)
                     identities = {
                         r.get("network")
@@ -358,7 +391,7 @@ class ReliabilityController:
         if not preview:
             self.activity.load_services(app, filters[2] if len(filters) > 2 else None)
         request = (
-            self._history(app, filters, preview=preview),
+            self._history(app, filters, preview=preview, include_replays=True),
             (self.generation, filters, preview),
         )
         if not self._start("history", *request):
@@ -455,8 +488,11 @@ class ReliabilityController:
                     "Run once",
                     "Cancel",
                 ):
+                    network = getattr(getattr(app, "profiles", None), "key", None)
                     self._start(
-                        "repair", lambda: policy.approve(app.state_machine, expected), step.name
+                        "repair",
+                        lambda: policy.approve(app.state_machine, expected),
+                        (step.name, network),
                     )
         elif action == "rollback":
             order = self._order(app)
@@ -497,8 +533,27 @@ class ReliabilityController:
             except queue.Empty:
                 break
             self.running.discard(name)
+            if name == "installation":
+                self.installation = (
+                    result or "Could not read installation details. Check setup and try again."
+                )
+                continue
             if self.activity.complete(app, name, result, meta, error):
                 continue
+            if name == "repair" and isinstance(meta, tuple):
+                meta, network = meta
+                # Policy returns the named step and its outcome only if approval
+                # was still valid. A refusal, changed diagnosis or expiry is not a repair.
+                prefix = f"{meta} — "
+                if not error and isinstance(result, str) and result.startswith(prefix):
+                    self.activity.note_repair(
+                        network,
+                        {
+                            "ladder_results": [
+                                dict(name=meta, kind="repair", outcome=result[len(prefix) :])
+                            ]
+                        },
+                    )
             if name == "performance" and meta is not None:
                 current = getattr(getattr(app, "profiles", None), "key", None)
                 if meta != (self.activity.generation, current):
@@ -517,7 +572,11 @@ class ReliabilityController:
                     "preview_filters": filters,
                 }
                 if not error:
-                    data.update(history=result["history"], history_status=result["history_status"])
+                    data.update(
+                        history=result["history"],
+                        history_status=result["history_status"],
+                        captures=result.get("captures", []),
+                    )
                     if preview and result["preview"]:
                         data["preview"] = result["preview"]
                         self.review = (filters, result["preview"])
@@ -583,7 +642,6 @@ class ReliabilityController:
                 app.forensic.note(forensic_log.ESCALATION, "deferred", result=result)
             elif name == "repair":
                 self.message = result
-                self.activity.latest_action = "Repair · manual review · see History"
                 app.forensic.note(forensic_log.STEP, "dashboard", detail=meta, result=result)
                 if app.failover:
                     self._start("snapshot", app.failover.snapshot)
@@ -704,6 +762,7 @@ class ReliabilityController:
             fleet=self.fleet,
         )
         self.activity.present(app, data, actions, policy)
+        add_guidance(app, data)
         if force or self.previous != data:
             app._dashboard.set_overview(data)
             self.previous = data

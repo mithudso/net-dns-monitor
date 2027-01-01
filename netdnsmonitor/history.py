@@ -65,9 +65,16 @@ class SampleHistory:
         down_bps: Optional[float] = None,
         up_bps: Optional[float] = None,
         down: bool = False,
+        *,
+        completed_at: Optional[float] = None,
     ) -> dict:
+        when = (
+            self.clock()
+            if completed_at is None
+            else datetime.fromtimestamp(completed_at, timezone.utc)
+        )
         sample = {
-            "at": self.clock().isoformat(),
+            "at": when.isoformat(),
             "rtt_ms": rtt_ms,
             "loss_pct": loss_pct,
             "down_bps": down_bps,
@@ -120,7 +127,9 @@ class SampleHistory:
 
     def _compact(self) -> None:
         try:
-            self._write(self.path, "".join(json.dumps(s) + "\n" for s in self.samples))
+            # In-memory profile bindings must never enter the heartbeat file.
+            records = ({k: v for k, v in s.items() if k != "network"} for s in self.samples)
+            self._write(self.path, "".join(json.dumps(s) + "\n" for s in records))
             self._lines_on_disk = len(self.samples)
         except OSError:
             # The append already succeeded and the write is atomic, so a failed

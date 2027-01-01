@@ -34,6 +34,8 @@ DEFAULT_CONFIG = {
     "recovery_notifications": True,
     "peer_require_auth": False,
     "performance_enabled": False,
+    "adaptive_capture": False,
+    "low_power_mode": False,
     "performance_active_probes": False,
     "performance_sensitivity": 1.0,
     "performance_baseline_rtt": True,

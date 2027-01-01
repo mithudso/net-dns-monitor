@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from collections import deque
 
+from netdnsmonitor import incident_replay, replay
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
-from netdnsmonitor import replay
+from netdnsmonitor.repair_history import describe_repairs, repair_label
 from netdnsmonitor.service_monitor import ServiceMonitor, vpn_guidance
 
 
@@ -24,14 +25,14 @@ def _can_sample(app):
     return bool(profile and profile.can_check_services())
 
 
-def assess_services(monitor, items, network, store, probe):
+def assess_services(monitor, items, network, store, probe, *, diagnostic=False):
     context = {}
     if not store:
         from netdnsmonitor.performance_probe import local_context
 
         context = local_context()
     flags = {key: context.get(key) for key in ("vpn_connected", "tunnel_default")}
-    rows = monitor.sample(items, network_id=network, **flags)
+    rows = monitor.sample(items, network_id=network, diagnostic=diagnostic, **flags)
     return rows, vpn_guidance(probe, rows, **flags)
 
 
@@ -47,12 +48,17 @@ def repair_event(report):
     if not attempted:
         return ""
     result = (report or {}).get("recheck_ok")
-    return f"Repair · {len(attempted)} attempted · " + (
-        "recheck passed"
-        if result is True
-        else "recheck failed"
-        if result is False
-        else "recheck unknown"
+    return (
+        f"Repair · {len(attempted)} attempted · "
+        + (
+            "recheck passed"
+            if result is True
+            else "recheck failed"
+            if result is False
+            else "recheck unknown"
+        )
+        + " · "
+        + repair_label(attempted)
     )
 
 
@@ -71,6 +77,8 @@ class Activity:
         self.service_revision = 0
         self.service_refresh_pending = False
         self.capture_start = None
+        self.capture_network = None
+        self.repairs = {}
         self.recent = deque(maxlen=3600)
         self.waiting = deque(maxlen=512)
         self.archive = []
@@ -88,6 +96,7 @@ class Activity:
         self.last_wake = 0
         self.sleep_observers = []
         self.latest_action = ""
+        self.action_network = None
         self._chart = []
 
     def power_events(self, app):
@@ -161,10 +170,14 @@ class Activity:
         if network and getattr(profile, "profile", None):
             known[network] = profile.profile.get("label") or known.get(network, "")
         enabled = app.config.get("weekly_reports", True)
+        closing = [e for e in events if e.result in ("Capture complete", "Capture stopped")]
+        beats = list(app.history.samples)[-360:] if closing else []
 
         def write():
             self.log.append(batch)
             saved = self.timeline.save(events, now, reload=reload)
+            if closing or reload:
+                incident_replay.retain(self.log, closing, beats, now)
             if not reload:
                 return None
             from netdnsmonitor import network_health as health
@@ -188,6 +201,7 @@ class Activity:
                 network,
                 advice,
                 warnings,
+                describe_repairs(rows, now, labels),
             )
 
         if app.reliability._start("record", write, bool(events)):
@@ -232,18 +246,25 @@ class Activity:
 
     def capture(self, app, at, probe, event, cadence):
         """Diagnostic samples share neither the incident gate nor the downtime clock."""
-        if not self.awake or at < self.last_wake:
+        opening = event in ("Stall marked", "Automatic capture")
+        closing = event in ("Capture complete", "Capture stopped")
+        if (not self.awake or at < self.last_wake) and not closing:
             return
-        self.timeline.add(timeline.observer_event(at, _identity(app), probe, event))
-        self.flush(app)
-        if event == "Stall marked":
+        if closing and self.capture_start is None:
+            return
+        network = self.capture_network if closing else _identity(app)
+        if opening:
             self.capture_start = at
-        elif event == "Stall capture":
+            self.capture_network = network
+        self.timeline.add(timeline.observer_event(at, network, probe, event))
+        self.flush(app)
+        if event == "Stall capture":
             self._services(app, probe or {}, extra=True)
-        if event in ("Stall marked", "Capture complete", "Capture stopped"):
-            self.explain(app, marker=self.capture_start)
-            if event != "Stall marked":
-                self.capture_start = None
+        if opening or closing:
+            if self.awake and network == _identity(app):
+                self.explain(app, marker=self.capture_start, navigate=False)
+            if closing:
+                self.capture_start = self.capture_network = None
 
     def complete(self, app, name, result, meta, error):
         if name == "power":
@@ -265,6 +286,7 @@ class Activity:
                     scope,
                     advice,
                     warnings,
+                    self.repairs,
                 ) = result
                 self.insights = {scope: (advice, warnings)}
                 self.timeline.restore(saved)
@@ -320,6 +342,17 @@ class Activity:
             return False
         return True
 
+    def note_repair(self, network, report):
+        """Bind to the path at execution. Never move an action to another profile."""
+        event = repair_event(report)
+        if not event:
+            return
+        if self.latest_action and self.action_network == network:
+            event = "Repair · multiple attempted · recheck unknown · Several repairs together"
+        self.latest_action = event
+        self.action_network = network
+        self.reload_at = 0
+
     def poll(self, app, probe, ping):
         now = app._last_poll_at or time.time()
         if not self.awake or now < self.last_wake:
@@ -327,6 +360,8 @@ class Activity:
         cfg = app.config
         network = _identity(app)
         peers = None
+        if ping.get("network", network) != network:
+            ping = {}
         if app.peer_network and cfg["peer_discovery_enabled"]:
             peers = sum(
                 1
@@ -353,8 +388,9 @@ class Activity:
             confirmed=app.state_machine.flap_gate.state == "incident",
             network=network,
             peers=peers,
-            event=self.latest_action,
+            event=self.latest_action if self.action_network == network else "",
         )
+        row["ping_at"] = ping.get("at")
         self.latest_action = ""
         if self.recent and self.recent[-1].get("network") != network:
             if self.recent[-1]["status"] in obs.OBSERVED:
@@ -393,7 +429,12 @@ class Activity:
                 ):
                     return [], "Checks paused on this network."
                 return assess_services(
-                    self.service_monitor, items, network, app.capabilities.is_app_store, probe
+                    self.service_monitor,
+                    items,
+                    network,
+                    app.capabilities.is_app_store,
+                    probe,
+                    diagnostic=extra,
                 )
 
             app.reliability._start("services", sample, (generation, network, tuple(items), extra))
@@ -412,13 +453,12 @@ class Activity:
             60, 2 * app.config["poll_interval_seconds"]
         ):
             return "Pending", "Waiting for service readings."
-        good = sum(1 for r in self.services if r["ok"] is True)
-        label = f"{good}/{len(self.services)} passed" if self.services else "Unavailable"
+        label = timeline.service_summary(self.services)
         return label, "\n".join(
             filter(None, [self.service_note, *(r["summary"] for r in self.services)])
         )
 
-    def explain(self, app, *, marker=None):
+    def explain(self, app, *, marker=None, navigate=True):
         now = time.time()
         start = (marker if marker is not None else now) - 300
         rows = [r for r in self._chart if start <= r["at"] <= now]
@@ -427,12 +467,14 @@ class Activity:
         aliases = (
             timeline.service_ids(app.config.get("service_checks", [])) if _can_sample(app) else {}
         )
-        details = self.timeline.recap(now, profile, aliases, start=start)
+        details = self.timeline.recap(
+            now, profile, aliases, start=start, switch_times=replay.boundaries(rows)
+        )
         if (
             not details
             and profile == self.service_key
             and _can_sample(app)
-            and now - self.service_at <= 300
+            and 0 <= now - self.service_at <= 300
         ):
             details = "\n".join(
                 filter(
@@ -444,12 +486,27 @@ class Activity:
                 )
             )
         notice = ""
-        if app._last_poll_at and 0 <= now - app._last_poll_at <= 300:
+        current = (
+            app._last_poll_at
+            and 0 <= now - app._last_poll_at <= 300
+            and rows
+            and rows[-1].get("network") == profile
+            and rows[-1]["at"] == app._last_poll_at
+        )
+        if current:
             notice = (getattr(app.state_machine, "last_probe", None) or {}).get("dns_notice", "")
         self.recap = replay.recap(
-            rows, beats, now, service=details, notice=notice, verdict=app.fault_verdict, start=start
+            rows,
+            beats,
+            now,
+            service=details,
+            notice=notice,
+            verdict=app.fault_verdict if current and profile else None,
+            start=start,
+            network=profile,
+            labels=self.labels,
         )
-        if hasattr(app._dashboard, "select_overview"):
+        if navigate and hasattr(app._dashboard, "select_overview"):
             app._dashboard.select_overview()
 
     def present(self, app, data, actions, policy):
@@ -481,6 +538,7 @@ class Activity:
         data.update(
             review_data=dict(
                 labels=self.labels,
+                repairs=self.repairs,
                 current=_identity(app),
                 events=list(self.timeline.recent),
                 revision=(self.revision, self.timeline.revision, self.service_revision),

@@ -104,6 +104,19 @@ def _result(ok: bool | None, stage: str, description: str, **data) -> dict:
     return {"ok": ok, "stage": stage, "description": description, **data}
 
 
+def http_reply(status: int) -> tuple[str, str]:
+    """Only the numeric status is trusted. Servers control their reason text."""
+    if status in {300, 301, 302, 303, 305, 307, 308}:
+        meaning, kind = "Redirect", "redirected"
+    elif status in {401, 407}:
+        meaning, kind = "Authentication required", "auth"
+    elif status == 403:
+        meaning, kind = "Access denied", "denied"
+    else:
+        meaning, kind = "Endpoint replied", "replied"
+    return f"HTTP {status} · {meaning}", kind
+
+
 def check_service(
     target: Target,
     timeout: float,
@@ -182,7 +195,8 @@ def check_service(
                 return _result(False, stage, f"HTTP {response.status} server error", **timing)
             # A redirect or authentication challenge confirms reachability,
             # without demonstrating that a meeting or signed-in API works.
-            return _result(None, stage, f"HTTP {response.status} · endpoint replied", **timing)
+            description, _ = http_reply(response.status)
+            return _result(None, stage, description, **timing)
     except socket.gaierror as exc:
         reason = "Name unavailable" if exc.errno == socket.EAI_NONAME else "Lookup failed"
     except ssl.SSLCertVerificationError:
@@ -217,7 +231,7 @@ class ServiceMonitor:
     def __init__(self, *, check: Callable = check_service) -> None:
         self._check = check
         self._workers: dict[Target, threading.Thread] = {}
-        self._history: dict[Target, deque] = {}
+        self._history: dict[tuple[Target, bool], deque] = {}
         self._identity = None
         self._lock = threading.Lock()
 
@@ -229,6 +243,7 @@ class ServiceMonitor:
         vpn_connected: bool | None = None,
         tunnel_default: bool | None = None,
         network_id=None,
+        diagnostic: bool = False,
     ) -> list[dict]:
         validate_checks(items)
         if not math.isfinite(timeout) or timeout <= 0:
@@ -242,11 +257,13 @@ class ServiceMonitor:
             if identity != self._identity:
                 self._history.clear()
                 self._identity = identity
-            return self._batch(targets, deadline, vpn_connected)
+            return self._batch(targets, deadline, vpn_connected, diagnostic)
         finally:
             self._lock.release()
 
-    def _batch(self, targets: list[Target], deadline: float, vpn: bool | None) -> list[dict]:
+    def _batch(
+        self, targets: list[Target], deadline: float, vpn: bool | None, diagnostic: bool
+    ) -> list[dict]:
         self._workers = {t: w for t, w in self._workers.items() if w.is_alive()}
         results: dict[Target, dict] = {}
         batch = []
@@ -288,10 +305,10 @@ class ServiceMonitor:
                 (target, results.get(target, _result(None, "Check", "No reading")))
                 for target in targets
             ]
-        return [self._decorate(target, row) for target, row in rows]
+        return [self._decorate(target, row, diagnostic) for target, row in rows]
 
-    def _decorate(self, target: Target, row: dict) -> dict:
-        readings = self._history.setdefault(target, deque(maxlen=20))
+    def _decorate(self, target: Target, row: dict, diagnostic: bool) -> dict:
+        readings = self._history.setdefault((target, diagnostic), deque(maxlen=20))
         row.update(label=target.label, kind=target.kind)
         reading = row.get("tcp_ms")
         # HTTP 401 and similar responses still have a measured TCP connection.
@@ -300,6 +317,8 @@ class ServiceMonitor:
         parts = [target.label, row["description"]]
         if row["stage"] not in {"Check", "HTTP"}:
             parts[1] = f"{row['stage']} · {parts[1]}"
+        if diagnostic:
+            parts.insert(0, "Diagnostic")
         for key in ("dns_ms", "tcp_ms", "tls_ms", "http_ms"):
             if key in row:
                 parts.append(f"{key[:-3].upper()} {row[key]:g} ms")
