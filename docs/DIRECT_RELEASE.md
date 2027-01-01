@@ -1,7 +1,8 @@
 # Direct Mac releases
 
-The website can offer a self-contained Apple silicon app on macOS 26 or
-later. Check each edition's label. A source ZIP still needs Python 3.13
+On January 1, 2027 the website began serving Free and Premium 1.3 (5)
+as signed, notarized disk images for Apple silicon on macOS 26 or later.
+Check each edition's label. A source ZIP still needs Python 3.13
 and internet access for setup. A disk image includes the interpreter,
 dependencies, license and release notes. Switching formats requires a
 separate release and storefront deployment. Existing purchases keep their
@@ -62,8 +63,15 @@ They have no signing team and cannot exercise hardened library validation.
 
 ## Sign and notarize a release
 
-Start from a clean reviewed checkout. Use an installed Developer ID
-Application certificate with its private key and a preconfigured
+Keep the output parent directory private. Package from a clean checkout
+with readable source files and a build process umask of `022`. A restrictive
+mask or source file mode can leave a signed application that only the build
+account can read. Before publishing, check the mounted app and the installed
+copy for readable resources and traversable directories. In a Store installer,
+also inspect the payload permissions because the installer assigns ownership
+to root.
+
+Use an installed Developer ID Application certificate with its private key and a preconfigured
 notarytool Keychain profile. The Apple Distribution certificate used for
 Mac App Store submissions cannot sign these releases. Supply a numeric
 version, a strictly increasing positive build number and a UTF-8 plain

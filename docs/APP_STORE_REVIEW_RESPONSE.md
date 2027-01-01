@@ -1,5 +1,10 @@
 # App Review for macOS 1.0 (5) — Guideline 2.4.5
 
+**Historical drafts.** The publisher replied on January 1, 2027 with the
+incoming UDP explanation and steps for both versions, then submitted
+1.3 (6). See the [submission checklist](APP_STORE_CHECKLIST.md) for the
+review status. Do not resend these drafts.
+
 Apple’s November 18, 2026 message asks why the app needs
 `com.apple.security.network.server`. **Keep the entitlement for this build.**
 A second Mac can initiate contact. The first Mac must listen for announcements
