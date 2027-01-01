@@ -4,7 +4,8 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
-Open **Overview** to see what failed, when the last measurement arrived and
+Use **What just happened?** within five minutes of a stall to compare local
+measurements and see what to investigate. Open **Overview** to see what failed, when the last measurement arrived and
 what to try next. **Check setup** tests the configured targets without
 triggering repairs. **History** lets you search interruptions, compare periods
 and preview a private summary before exporting. **Diagnostics** retains the
@@ -122,20 +123,18 @@ Switch back to preferred now
 Refresh network status
 ```
 
-The switch buttons skip the policy — a person clicking a button has already
-supplied the judgement the rate brakes exist to substitute for — but not the
-execution safety: the permutation guard and the read-back verification still
-apply, and the result is reported in a notification.
-
-**Three modes**, set by which keys you fill in:
+In a repair-capable direct edition, trust the current network first.
+**Observe** skips switches. **Assist** asks before a manual switch.
+**Automatic** allows repairs but keeps switching manual. **Resilient**
+also allows automatic switching when configured. A manual switch checks
+the current network again, validates the service order and reads back the
+result. See [recovery modes](docs/RELIABILITY.md).
 
 | `failover_enabled` | Both names set | Behaviour |
 |---|---|---|
-| `false` | no | Off entirely |
-| `false` | yes | **Manual only** — buttons work, nothing moves on its own |
-| `true` | yes | Automatic, buttons still available |
-
-Manual-only is the way to try this before trusting it unattended.
+| `false` | no | Off |
+| `false` | yes | Manual controls subject to the selected mode |
+| `true` | yes | Automatic in Resilient when the safety checks pass |
 
 **The one failure this addresses.** A link that is *up but not carrying
 traffic* — it has a cable and an address, so macOS keeps it primary and keeps
@@ -282,32 +281,29 @@ opportunistic. `docs/SCRIPTS.md` shows how to check what your own log yields.
 
 ### How the app chooses which names to check
 
-- The default `domains: []` still checks `control_domain` (`api.anthropic.com`)
-  every poll, even with Claude diagnosis disabled. You can replace the
-  control domain with a name your network reliably resolves. To set
-  `control_domain: null`, first add at least one name to `domains`. The
-  app rejects configurations that leave both empty.
-- A failed lookup can make `dns_ok` false. The app removes a failed learned
-  name when the control domain or any configured domain resolves in the
-  same poll. If none resolves, it keeps the learned names for the next
-  poll. It always keeps your configured domains and the control domain.
+- A fresh configuration checks `api.anthropic.com` (`control_domain`),
+  `www.apple.com` and `www.microsoft.com` (`dns_controls`) even with Claude
+  diagnosis disabled. Add your own references in `domains`. Keep at least
+  one name across the three settings. Existing files that set `domains` or
+  `control_domain` without `dns_controls` keep their previous reference list.
+- Pick at least two independent references that your network can resolve.
+  A complete check can confirm a broad DNS failure only when no name
+  resolves and at least two distinct references time out or report a
+  temporary failure or lookup error. A missing or blocked name alone leaves
+  the diagnosis open. If a reference resolves but another name fails, check
+  that name and any DNS filters. The monitor can prune failed learned names
+  when a reference resolves. It keeps all configured references.
 - Scraped hostnames are validated before use (no IP literals, no
   `in-addr.arpa`/`ip6.arpa` reverse zones, no bare labels, length-capped), and
   the store is capped at `max_learned_domains` so a log flood cannot grow the
   probe list without bound.
+- DNS lookups run on worker threads with a shared deadline
+  (`probe_timeout_seconds`, default 2 seconds).
+- `domain_learn_interval_seconds` controls how often the app looks for new
+  names. The app stores learned names in `learned_domains_path`.
 
-- All domain lookups in a tick share **one** deadline
-  (`probe_timeout_seconds`, default 2s), resolved on worker threads. Serial
-  lookups would make the block additive -- with 20 learned names plus the
-  control domain, a resolver outage would freeze the menu bar for ~42s.
-- `domain_learn_interval_seconds` is clamped to at least twice
-  `poll_interval_seconds`. Scanning every tick re-adds a dead name as fast as
-  pruning drops it, so the flap gate's success counter never resets and one
-  dead name latches a permanent incident.
-
-The app stores learned names in `learned_domains_path`. Set
-`learn_domains_from_logs: false` to limit DNS checks to `domains` and the
-control domain, if enabled.
+Set `learn_domains_from_logs: false` to limit the connectivity poll to
+`domains`, `control_domain` and `dns_controls`.
 
 ## Run
 
@@ -523,11 +519,10 @@ disagree with each other are treated as an unusable signal rather than a vote.
 Every network down/up episode is written up automatically: what was detected,
 every step taken, **why** each step was taken, and what it returned.
 
-An episode spans both detectors. It opens on the first "down" signal from either
-the 5-second ping heartbeat or the 30-second anti-flap gate, and closes only
-when both agree the network is back. That split matters -- the heartbeat notices
-an outage in seconds but takes no action, and the gate takes all the action but
-only after debounce, so either one alone produces a useless record.
+An episode opens when the ping warning or the incident gate first signals
+a problem. It closes when both clear. This keeps the first missed replies
+and any later diagnosis together. Ping-only episodes remain in the record
+but do not count toward measured downtime.
 
 Two artifacts:
 
@@ -542,7 +537,7 @@ than showing an empty table.
 
 ## Peer discovery on the LAN
 
-At startup (on the first sweep, never blocking launch) the app announces itself
+Peer discovery starts off. When enabled on a trusted connection, the app announces itself
 on the local network over UDP and looks for other copies of the monitor. Every
 `peer_announce_seconds` (default 300) it re-announces, then heartbeats every host
 it knows about with a probe/pong exchange.
@@ -572,31 +567,20 @@ characters; nothing from a packet is ever used as a path, a command, or an
 argument. There is no leader, no shared state, and no remote commands -- peers
 can see hostnames, addresses, health status and reachability readings.
 
-## Ping heartbeat and network-failed alert
+## Ping heartbeat and confirmation
 
-Separately from incident detection, the app sends one ICMP echo request to
-`ping_host` (default `8.8.8.8`) every `ping_interval_seconds` (default 5).
-When a ping fails it **bounces the Dock icon and posts a "network failed"
-notification** naming the host and the error.
+Every five seconds by default, the monitor tries ping targets in order
+until one replies or the shared two-second deadline expires. The defaults
+are `2001:4860:4860::8888`, `8.8.8.8`, `1.1.1.1` and finally `dns.google`.
 
-The alert is edge-triggered: it fires when the network goes down and then
-stays quiet, rather than bouncing twelve times a minute for the length of an
-outage. Recovery re-arms it and cancels the bounce.
+After two failed heartbeats (`ping_failure_threshold`), the menu bar turns
+amber and **Ping unavailable** prompts you to compare address and DNS
+readings in Overview. The app requests an independent connectivity check.
+Only a confirmed incident turns the status red and starts diagnosis.
 
-Two knobs if the default is too noisy or too quiet:
-
-- `ping_failure_threshold` (default 2) -- consecutive failed pings before
-  alerting. 1 is literal: a single dropped echo request alerts. On Wi-Fi that
-  will occasionally be one lost packet rather than a real outage; set it to 2
-  to ignore those and still alert within 10 seconds of a real outage.
-- `ping_alert_repeat_seconds` (default 0 = one alert per outage) -- set to
-  e.g. 300 to be re-alerted every 5 minutes while the network stays down.
-
-This heartbeat only drives the display and the alert. It never runs the repair
-ladder, escalates to Claude, or writes a report -- that stays with the
-debounced 30-second incident poll, because acting on a false positive there
-costs flushed caches and API calls. It also uses ICMP where the incident
-prober deliberately uses TCP-connect; see `netdnsmonitor/ping.py` for why.
+By default, `ping_alert_repeat_seconds: 0` gives one warning until a reply
+rearms it. Set it to `300` to repeat every five minutes while replies
+remain absent. See [heartbeat settings](HOWTO.md#feature-ping-heartbeat-and-confirmation).
 
 ## Permissions
 
@@ -773,7 +757,7 @@ Every module is in `netdnsmonitor/`. The list matches `ls netdnsmonitor/*.py`
 (`__init__.py` is empty); each purpose comes from the module docstring.
 
 - `ai_consent.py` -- explicit, versioned, revocable permission before incident data goes to Anthropic
-- `alert.py` -- Dock bounce + network-failed notification when the ping heartbeat fails
+- `alert.py` -- Ping notification and optional attention controls
 - `anthropic_escalator.py` -- the Claude API call itself, on an already-redacted bundle
 - `app.py` -- the rumps menu bar shell; wires the tested modules to timers and menus
 - `classifier.py` -- network-vs-DNS-vs-healthy-vs-unclassified split

@@ -131,7 +131,7 @@ Compares the latest detection with earlier incidents of the same kind. It can sh
 
 ### `netdnsmonitor/prober.py`
 
-`make_prober` returns `prober()`, which races TCP connects to the external and internal targets and resolves every domain against one shared deadline. Returns `external_reachable`, `internal_reachable`, `dns_ok` (each `None` when not probed) and per-domain `domain_results`. A lookup that starts and times out counts as failed. A name that never starts is omitted so the learner keeps it. When the deadline prevents a conclusion, `deadline_skipped` names the affected fields and their values stay `None`.
+`make_prober` returns `prober()`, which races TCP connects to the external and internal targets and resolves every domain against one shared deadline. Returns `external_reachable`, `internal_reachable`, `dns_ok` (`None` when unmeasured or inconclusive) and per-domain `domain_results`. Per-name results distinguish negative answers from timeouts. The classifier requires corroboration to attribute failure to DNS. A name that never starts is omitted so the learner keeps it. When the deadline prevents a conclusion, `deadline_skipped` names the affected fields and their values stay `None`.
 
 - **Used by:** `app` (`make_prober`); `cli` (`make_prober`).
 - **Imports:** package: none; stdlib with effects: `socket`, `threading`.
@@ -326,7 +326,7 @@ The sudoers grant: builds and validates `/etc/sudoers.d/net-dns-monitor` (`sudoe
 
 ### `netdnsmonitor/alert.py`
 
-`network_failed` and `network_recovered`: bounce the Dock, post a notification, and print an `[alert]` line when the ping heartbeat fails or recovers.
+`network_failed` and `network_recovered`: report missed ping replies and log recovery. A failed heartbeat requests a separate confirmation check.
 
 - **Used by:** `app` (`network_failed`, `network_recovered`).
 - **Imports:** package: none; third-party: `AppKit`, `rumps`; stdlib with effects: `subprocess`.
@@ -775,3 +775,53 @@ The look of every window: Liquid Glass where the system has it, and tooltips.
 Public source symbols: `glass_available`, `tip`, `apply_window_glass`, `style_button`, `make_pulldown`, `style_pane`, `window_content`, `iter_views`, `controls_without_tip`.
 
 See the source module and the dedicated [fleet](FLEET.md), [remediation](REMEDIATION_SCRIPTS.md), or [UI](USER_INTERFACE.md) contract as applicable.
+
+## Connection insights in 1.2
+
+### `netdnsmonitor/activity.py`
+
+Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots.
+
+Used by reliability. Entry points include `Activity`. Covered by `tests/test_connection_review.py`.
+
+### `netdnsmonitor/activity_chart.py`
+
+Renders the native activity calendar, time zoom, event markers and selectable measurement overlays.
+
+Used by overview. Entry points include `Reading`. Covered by `tests/test_activity_chart.py`.
+
+### `netdnsmonitor/isp_pdf.py`
+
+Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review.
+
+Used by reliability. Entry points include `render`, `write`. Covered by `tests/test_connection_review.py`.
+
+### `netdnsmonitor/network_profiles.py`
+
+Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe.
+
+Used by app, headless. Entry points include `network_context`, `NetworkProfiles`. Covered by `tests/test_network_profiles.py`.
+
+### `netdnsmonitor/observations.py`
+
+Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings.
+
+Used by activity, reliability. Entry points include `Log`, `coverage_report`, `track_record`. Covered by `tests/test_connection_review.py`.
+
+### `netdnsmonitor/profile_state.py`
+
+Serializes private profile edits and persists rolling repair budgets across restarts.
+
+Used by network_profiles, recovery. Entry points include `AttemptLedger`, `edit_record`. Covered by `tests/test_network_profiles.py`.
+
+### `netdnsmonitor/replay.py`
+
+Formats recent observations, available before and after measurements and menu trends. No I/O.
+
+Used by activity, app. Entry points include `recap`, `compare`, `sparkline`. Covered by `tests/test_connection_review.py`.
+
+### `netdnsmonitor/service_monitor.py`
+
+Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable.
+
+Used by activity, config. Entry points include `ServiceMonitor`, `validate_checks`, `vpn_guidance`. Covered by `tests/test_service_monitor.py`.

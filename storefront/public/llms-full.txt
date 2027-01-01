@@ -9,7 +9,7 @@ Source: https://netdnsmonitor.com/
 
 The monitor checks DNS and network connectivity separately to help explain what failed. When a connection drops, it captures available probe results and log evidence in a local incident report. You can share the report with your IT team.
 
-Free includes DNS and connection monitoring, automatic logging and local incident reports, and read-only diagnosis. Premium adds automatic attempts at supported local repairs and records their outcomes. A DNS-cache flush is one example. Some repairs require administrator permissions, and backup-network failover requires a working, previously configured backup connection.
+Free includes DNS and connection monitoring, automatic logging and local incident reports, and read-only diagnosis. Premium can try local repairs such as a DNS cache flush and records the outcome. In version 1.2, automatic repairs require a trusted network and Automatic or Resilient mode. Some repairs require administrator permissions, and backup-network failover requires a working, previously configured backup connection.
 
 ## Installation and support
 

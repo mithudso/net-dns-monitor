@@ -2,15 +2,18 @@
 is widely filtered/rate-limited and produces false "down" readings) and DNS
 resolution for a configured domain list.
 
-The aggregation logic (any target up = reachable, all domains resolve = DNS
-ok) is injectable via connect_fn/resolve_fn so it's unit-testable without
-touching a real network; make_prober's defaults do the real socket/DNS work.
+One TCP response establishes reachability. General DNS failure requires
+corroboration by independent configured names. Tests can inject every probe.
 """
 
+import errno
 import socket
 import threading
 import time
+from statistics import median
 from typing import Callable, Optional
+
+from netdnsmonitor.classifier import dns_health
 
 ConnectFn = Callable[[str, int, float], bool]
 ResolveFn = Callable[[str, float], bool]
@@ -28,32 +31,43 @@ def default_connect(host: str, port: int, timeout: float) -> bool:
         return False
 
 
-def default_resolve(domain: str, timeout: float) -> bool:
-    """One blocking lookup. The deadline is enforced by `resolve_all`'s join,
-    not here.
+def _lookup(domain: str, timeout: float) -> bool:
+    # getaddrinfo has no timeout parameter. resolve_all enforces its caller's
+    # deadline by joining workers rather than mutating global socket settings.
+    return bool(socket.getaddrinfo(domain, None))
 
-    `socket.setdefaulttimeout()` looks like it would bound this but does not:
-    it sets the default for new socket *objects*, while `getaddrinfo` is a
-    module-level C call that never consults it. With an unreachable resolver
-    the lookup blocks for the OS resolver's own multi-second retry budget, so
-    it must never run on the rumps UI thread. `resolve_all` already puts every
-    domain on its own worker and joins them against one shared deadline; a
-    second thread-and-join in here doubled the thread count per tick (42 at a
-    full learned list) and bounded nothing the outer join did not.
-    """
+
+def default_resolve(domain: str, timeout: float) -> bool:
+    """Boolean adapter for callers that only need a single resolution result."""
     try:
-        socket.getaddrinfo(domain, None)
-        return True
+        return _lookup(domain, timeout)
     except OSError:
         return False
+
+
+def _reason(exc: OSError) -> str:
+    if isinstance(exc, TimeoutError) or exc.errno == errno.ETIMEDOUT:
+        return "timeout"
+    if isinstance(exc, socket.gaierror):
+        if exc.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)):
+            return "name unavailable"
+        if exc.errno == socket.EAI_AGAIN:
+            return "temporary failure"
+        if exc.errno == socket.EAI_FAIL:
+            return "lookup failed"
+    # Local resource, permission and unsupported-family errors say nothing
+    # about the availability of a DNS server.
+    return "lookup unavailable"
 
 
 def resolve_all(
     domains: list[str],
     timeout: float,
-    resolve_fn: ResolveFn = default_resolve,
+    resolve_fn: ResolveFn = _lookup,
     *,
     deadline: float | None = None,
+    details: dict[str, str] | None = None,
+    durations_ms: dict[str, float] | None = None,
 ) -> dict:
     """Resolve every domain against ONE shared deadline, not one deadline each.
 
@@ -68,27 +82,34 @@ def resolve_all(
     # Starting the workers consumes the same budget as waiting for them.
     if deadline is None:
         deadline = time.monotonic() + timeout
-    results: dict[str, bool] = {}
+    results: dict[str, str] = {}
+    timings: dict[str, float] = {}
     errors: list[Exception] = []
     lock = threading.Lock()
     workers = []
 
     def lookup(domain: str) -> None:
         with lock:
-            remaining = deadline - time.monotonic()
+            start = time.monotonic()
+            remaining = deadline - start
             if remaining <= 0:
                 return
-            results[domain] = False
+            results[domain] = "timeout"
         try:
-            result = bool(resolve_fn(domain, remaining))
+            result = "resolved" if resolve_fn(domain, remaining) else "lookup failed"
+        except OSError as exc:
+            result = _reason(exc)
         except Exception as exc:  # noqa: BLE001 - propagate on the caller thread
             with lock:
                 errors.append(exc)
-        else:
-            # A late worker can finish before the caller gets scheduled again.
-            if time.monotonic() <= deadline:
-                with lock:
-                    results[domain] = result
+            return
+        # A late worker can finish before the caller gets scheduled again.
+        end = time.monotonic()
+        if end <= deadline:
+            with lock:
+                results[domain] = result
+                if result == "resolved":
+                    timings[domain] = (end - start) * 1000
 
     for domain in domains:
         if time.monotonic() >= deadline:
@@ -104,7 +125,17 @@ def resolve_all(
         # The app's tick guard records the failure without classifying it.
         if errors:
             raise errors[0]
-        return {domain: results[domain] for domain in domains if domain in results}
+        # Copy while locked: late answers cannot mutate the caller's evidence.
+        snapshot = {domain: results[domain] for domain in domains if domain in results}
+        if details is not None:
+            details.update(snapshot)
+        if durations_ms is not None:
+            durations_ms.update(timings)
+        return {
+            domain: outcome == "resolved"
+            for domain, outcome in snapshot.items()
+            if outcome != "lookup unavailable"
+        }
 
 
 class _ConnectRace:
@@ -176,11 +207,14 @@ def make_prober(
     domains,
     timeout: float = 2.0,
     connect_fn: ConnectFn = default_connect,
-    resolve_fn: ResolveFn = default_resolve,
+    resolve_fn: ResolveFn = _lookup,
+    *,
+    anchors: list[str] | None = None,
 ):
     """`domains` is either a list or a zero-arg callable returning one. The
     callable form exists so an auto-learned domain list (domain_learner) can
     grow between ticks without rebuilding the prober or the state machine.
+    Pass the fixed configured anchors separately when using learned domains.
     """
     # A 0 timeout fails every connect instantly, so every tick would report a
     # NETWORK incident nobody measured; a negative one raises ValueError from
@@ -203,18 +237,34 @@ def make_prober(
         # Per-domain results, not just the aggregate: whoever prunes a dead
         # learned domain needs to know *which* name failed while others
         # resolved (see domain_learner.prune_dead_domains).
-        domain_results = resolve_all(domain_list, timeout, resolve_fn, deadline=deadline)
+        details = {}
+        timings = {}
+        domain_results = resolve_all(
+            domain_list,
+            timeout,
+            resolve_fn,
+            deadline=deadline,
+            details=details,
+            durations_ms=timings,
+        )
         external_reachable: Optional[bool] = external.result() if external else None
         internal_reachable: Optional[bool] = internal.result() if internal else None
-        dns_ok: Optional[bool] = all(domain_results.values()) if domain_results else None
-        if dns_ok and len(domain_results) < len(domain_list):
-            dns_ok = None
+        complete = len(details) == len(domain_list)
+        references = domain_list if anchors is None else anchors
+        dns_ok, notice = dns_health(references, details, complete=complete)
         probe = {
             "external_reachable": external_reachable,
             "internal_reachable": internal_reachable,
             "dns_ok": dns_ok,
             "domain_results": domain_results,
+            "dns_details": details,
+            "dns_notice": notice,
         }
+        # Measure the same configured set across polls. Late answers, failed
+        # names and churn in the learned list cannot inflate the reference time.
+        successful = [timings[name] for name in set(references) if name in timings]
+        if successful:
+            probe["dns_ms"] = round(median(successful), 2)
         # Distinguish partial coverage from an empty configuration when a
         # manual diagnosis explains why it could not classify the network.
         skipped = [
@@ -222,7 +272,7 @@ def make_prober(
             for field, configured in (
                 ("external_reachable", external_targets),
                 ("internal_reachable", internal_targets),
-                ("dns_ok", domain_list),
+                ("dns_ok", not complete),
             )
             if configured and probe[field] is None
         ]

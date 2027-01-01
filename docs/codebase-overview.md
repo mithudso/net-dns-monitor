@@ -9,7 +9,7 @@ Importance marks come from the repo dossier (`crawl-repo-to-llms`, generated at
 `22b52bf`): **critical** means a change can break the build, the gate or every
 user; **high** means a change can break a feature or mislead a reader. Unmarked
 files are ordinary. The original descriptions were checked on 2026-09-14 (`a6aab33`). Static tooling
-and documentation entries were refreshed on 2026-12-30. This update does not establish
+and connection monitoring entries were refreshed on 2026-12-31. This update does not establish
 that every module description or historical call-site anchor was revalidated.
 `docs/high_signal_file_index.json` holds the same marks in machine-readable form.
 
@@ -85,7 +85,7 @@ a real default.
 | `credentials.py` | high | Credentials from the environment, then the Keychain. |
 | `distribution.py` | high | Detects the Mac App Store build and lists what it may do. |
 | `ai_consent.py` | high | Explicit, versioned permission before data goes to Anthropic. |
-| `alert.py` | | Dock bounce and notification when the ping heartbeat fails. |
+| `alert.py` | | Ping availability notifications and recovery logging. |
 | `credentials_prompt.py` | | Modal dialogs for credentials and Claude permission. |
 | `dns_query.py` | | One UDP DNS query to a public resolver. |
 | `dock_icon.py` | | Draws the Dock tile. |
@@ -107,6 +107,14 @@ a real default.
 | `settings_window.py` | | Scrollable Settings form, accessibility labels and `save_config`. |
 | `incident_history.py` | | Join local reports to episodes and produce a separate shareable preview. |
 | `insights.py` | | Compare incidents and optionally explain measurements with a local model. |
+| `activity.py` | high | Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots. |
+| `activity_chart.py` | high | Renders the native activity calendar, time zoom, event markers and selectable measurement overlays. |
+| `isp_pdf.py` | high | Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review. |
+| `network_profiles.py` | high | Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe. |
+| `observations.py` | high | Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings. |
+| `profile_state.py` | high | Serializes private profile edits and persists rolling repair budgets across restarts. |
+| `replay.py` | high | Formats recent observations, available before and after measurements and menu trends. No I/O. |
+| `service_monitor.py` | high | Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable. |
 | `overview.py` | | Native navigation, network map and searchable history. |
 | `performance.py` | | Learn per-network baselines and report sustained changes. |
 | `performance_probe.py` | | Optional local wireless and active connectivity checks. |
@@ -120,7 +128,7 @@ a real default.
 ## `tests/`
 
 Plain pytest functions with injected fakes. The suite runs offline;
-`docs/TESTING.md` has the commands and the count (`3419`).
+`docs/TESTING.md` has the commands and the count (`3537`).
 
 `tests/conftest.py` (high) holds four autouse fixtures. Each one keeps every
 test away from something real:

@@ -57,10 +57,35 @@ To test your connection, the app contacts the network addresses in its
 settings. By default these are Cloudflare (1.1.1.1 and 2606:4700:4700::1111) and
 Google (8.8.8.8 and 2001:4860:4860::8888). If none of
 those answers a ping, it pings the name `dns.google` over IPv6, which also works
-on IPv6-only networks. It also resolves `api.anthropic.com` as a DNS control
-check and resolves any domains you add. These checks send ordinary connection attempts and DNS
+on IPv6-only networks. Fresh installs use `api.anthropic.com`, `www.apple.com` and
+`www.microsoft.com` as DNS references and resolve any domains you add. These checks send ordinary connection attempts and DNS
 queries. They carry no personal information beyond what any network
 connection reveals, such as your public IP address.
+
+## Local connection history and optional services
+
+The connection timeline keeps timestamps, measured status, latency, loss,
+available Wi-Fi signal and DNS timings, counts of peers that reported access,
+and short event labels. It uses an owner-only local database beside your
+history. Hourly cleanup keeps up to 61 days and at most 180,000 rows at
+cleanup. No service names, lookup targets or raw logs enter this database.
+Historical comparisons and warnings use these local readings. A PDF
+includes the summary reviewed in Preview and stays local until you share it.
+
+Direct builds use macOS network information to recognize a connection.
+Profiles store locally salted identifiers for the link, gateway, DNS and
+signed peer sightings, plus your label, backup choice, recovery preference,
+reliability counts and recent measurements. The separate repair ledger keeps
+attempt times and step names across restarts. The App Store build skips
+this network identification.
+
+Service checks start off. They send DNS queries, TCP connections and, for
+HTTPS sites, a TLS handshake and a request for headers to selected hosts.
+The presets contact Zoom, Microsoft Teams, Microsoft 365, OpenAI or Anthropic.
+They do not sign into those services or send meeting contents. A destination
+can see the source address and request time. Private server names can reach
+your configured resolver. Direct downloads require a trusted connection.
+Remove service selections to stop these checks.
 
 ## Optional performance measurements
 
@@ -159,8 +184,8 @@ name. Slack's or your email provider's privacy terms govern that delivery.
 
 ## Nearby copies of the app
 
-Peer discovery is on by default in the direct download and off by default in
-the Mac App Store edition, where you turn it on in Settings. When it is on, the
+Peer discovery starts off. Direct builds also require trust for the current
+network. The Mac App Store edition uses the choice in Settings. When it is on, the
 app broadcasts this Mac's name, peer ID, listening port and monitor
 status on the local network. If the app has results for internet reachability
 or DNS resolution, it includes those results so other copies on the same

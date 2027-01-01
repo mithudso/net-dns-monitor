@@ -765,7 +765,7 @@ class DashboardWindow:
             # _report_action_failure.
             _report_action_failure(str(identifier), exc)
             self.append_output(f"{identifier} raised {type(exc).__name__}; see the app log.\n")
-            if str(identifier).startswith("history_"):
+            if str(identifier).startswith("history_") or identifier == "export_pdf":
                 self.set_overview(
                     {
                         "history_status": f"Could not complete the request ({type(exc).__name__}). Try Refresh.",
@@ -785,6 +785,10 @@ class DashboardWindow:
 
     def show_page(self, page: str) -> None:
         self.pages.show_page(page)
+
+    def select_overview(self) -> None:
+        """Bring the local recap into view without changing the history filters."""
+        self.pages.select_overview()
 
     def set_overview(self, data: dict) -> None:
         """Apply a partial, main-thread update without resetting the active page."""

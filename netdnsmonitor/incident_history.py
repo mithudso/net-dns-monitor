@@ -62,7 +62,7 @@ def _prior(samples) -> str:
             if type(value) in (int, float) and 0 <= value <= maximum and math.isfinite(value):
                 values.append(f"{value:.5g}{unit}")
         if values:
-            measured = values[0] if len(values) == 1 else f"{values[0]} → {values[-1]}"
+            measured = values[0] if len(values) == 1 else f"{values[0]} to {values[-1]}"
             changes.append(f"{label} {measured}")
     return " · ".join(changes)
 
@@ -294,11 +294,15 @@ def summarize(
         recovered += int(ended is not None)
         rows.append((started, local))
         previews.append((started, safe))
-        intervals.append((max(since, started), ended or now))
+        if record.get("trigger_detector") != "ping" or any(
+            e.get("kind") == "down" and e.get("detector") == "flap_gate"
+            for e in _split_rows(record.get("events"))
+        ):
+            intervals.append((max(since, started), ended or now))
     total = len(previews)
     count = f"{total} incident" + ("" if total == 1 else "s")
     window = f"Last {days} day" + ("" if days == 1 else "s")
-    summary = f"{window} · {count} · {recovered} recovered · {_duration(_downtime(intervals))} recorded downtime"
+    summary = f"{window} · {count} · {recovered} recovered · {_duration(_downtime(intervals))} incident span excluding ping-only events"
     repeats = [f"{label} × {number}" for label, number in sorted(counts.items()) if number > 1]
     patterns = (
         "Repeated detections · " + ", ".join(repeats)

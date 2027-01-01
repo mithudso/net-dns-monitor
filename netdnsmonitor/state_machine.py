@@ -110,6 +110,7 @@ class StateMachine:
         self._queue_lock = threading.Lock()
         self.log_watcher = log_watcher or (lambda: [])
         self.flap_gate = FlapGate(failure_threshold, success_threshold)
+        self.measurement_epoch = self._last_epoch = 0
         self.sensitive_strings = sensitive_strings or []
         # The most recent probe, so fault localization can say what THIS machine
         # sees without re-probing. Kept here rather than recomputed by the caller
@@ -138,7 +139,19 @@ class StateMachine:
         with self.lock:
             return self._poll()
 
+    def interrupt_observations(self):
+        # The notification thread must never wait behind a running diagnosis.
+        # Invalidate in-flight probes. Only the next locked poll edits the gate.
+        self.measurement_epoch += 1
+
     def _poll(self) -> Optional[dict]:
+        epoch = self.measurement_epoch
+        if epoch != self._last_epoch:
+            self.flap_gate.consecutive_failures = 0
+            self.flap_gate.consecutive_successes = 0
+            if self.policy:
+                self.policy.pending.clear()
+            self._last_epoch = epoch
         with self._queue_lock:
             self._expire_deferred()
         try:
@@ -146,6 +159,10 @@ class StateMachine:
         except Exception:
             self.monitor_error = "Monitor could not complete its check"
             raise
+        if epoch != self.measurement_epoch:
+            self.monitor_error = "Check interrupted by sleep or a network change"
+            self.last_probe = {}
+            return None
         self.observed_at = time.time()
         self.last_probe = probe
         readings = (probe.get("external_reachable"), probe.get("dns_ok"))

@@ -4,7 +4,7 @@ Choose the installation path for your edition.
 
 | Way | For | Guide |
 |---|---|---|
-| Direct download, Free or Premium | Build and run on your Mac with the edition selected by the package | [Net DNS Monitor](https://netdnsmonitor.com) and the package's `START-HERE.md` |
+| Direct download, Free or Premium | Install the edition and format offered on the download page | [Net DNS Monitor](https://netdnsmonitor.com) and the package's `START-HERE.md` |
 | Direct build, supervised LaunchAgent | Daily use on your own Mac, with every feature | [HOWTO.md](../HOWTO.md) → Installation, then `./scripts/install.sh` |
 | From source | Development | [DEVELOPMENT.md](DEVELOPMENT.md) |
 | Mac App Store build | Distribution through the store (reduced edition) | [APP_STORE_SUBMISSION.md](APP_STORE_SUBMISSION.md) |
@@ -17,11 +17,17 @@ Choose the installation path for your edition.
 
 ## Website downloads
 
-The website ZIPs contain complete source packages. Each runs the same setup
+Check the format and version on the download page. For a disk image,
+follow the [direct install and update guide](DIRECT_RELEASE.md).
+It includes the Python runtime. An earlier order may still link to its
+original source package.
+
+Source ZIPs contain complete source packages. Each runs the same setup
 script on the buyer's Mac using Python 3.13 and first-run internet access.
 Free records incidents and runs diagnostics. Premium can also run repairs.
-Premium's elevated repairs need permissions. Automatic failover requires
-configured services and is off by default.
+Premium's elevated repairs need permissions. On 1.2, select a trusted
+network and a [recovery mode](RELIABILITY.md) before allowing changes.
+Automatic failover requires Resilient and configured services. It starts off.
 
 To assemble both packages for distribution, run this from the checkout root
 and specify a fresh artifact directory.
@@ -37,7 +43,7 @@ storage for delivery after checkout.
 
 ## Verify an install
 
-### Website download or standalone launch
+### Source ZIP or standalone development launch
 
 After `scripts/start.sh` reports that the app process is running, choose
 **Open dashboard** from the menu bar and check for fresh readings. The

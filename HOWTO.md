@@ -15,7 +15,7 @@ every DNS lookup that has ever stalled on this machine.
 - [Feature: DNS resolution monitor (every ever-stalled domain)](#feature-dns-resolution-monitor-every-ever-stalled-domain)
 - [Feature: Claude escalation](#feature-claude-escalation)
 - [Feature: incident reports](#feature-incident-reports)
-- [Feature: ping heartbeat and the network-failed alert](#feature-ping-heartbeat-and-the-network-failed-alert)
+- [Feature: ping heartbeat and confirmation](#feature-ping-heartbeat-and-confirmation)
 - [Dashboard window](#dashboard-window)
 - [Feature: system log viewer and search](#feature-system-log-viewer-and-search)
 - [Feature: forensic log of every down/up episode](#feature-forensic-log-of-every-downup-episode)
@@ -59,23 +59,27 @@ cp config.yaml ~/.config/net-dns-monitor/config.yaml
 ```
 
 Edit `~/.config/net-dns-monitor/config.yaml` -- see
-[Configuration](#configuration) below for every key.
+[Configuration](#configuration) below for common settings.
 
 Local monitoring and incident reports work without an API key. Before
 adding one, review [Claude escalation](#feature-claude-escalation).
 
 ## Configuration
 
-All keys are optional; anything you omit falls back to the default shown
-below (from `netdnsmonitor/config.py`). Config file lives at
-`~/.config/net-dns-monitor/config.yaml` by default.
+These defaults apply to a fresh direct installation. The config file is
+`~/.config/net-dns-monitor/config.yaml`. For setup, migration and edition
+limits, see [connection monitoring and recovery](docs/RELIABILITY.md).
 
 | Key | Default | Used by | Meaning |
 |---|---|---|---|
 | `external_targets` | `[["1.1.1.1", 443], ["8.8.8.8", 443]]` | prober | Host/port pairs to TCP-connect to for "is the internet reachable" (any one succeeding counts) |
 | `internal_targets` | `[]` | prober | Same, but for your LAN (e.g. your router) -- tracked separately from external |
-| `domains` | `[]` | prober | Additional names to resolve every poll. Leave empty to use the control domain and any learned names. |
-| `control_domain` | `"api.anthropic.com"` | prober | DNS check that runs even with Claude diagnosis off. Choose a name your network can resolve reliably. Set to `null` only if `domains` contains at least one name. |
+| `domains` | `[]` | prober | Additional reference names to check every poll. Pick names you expect to resolve on this network. |
+| `control_domain` | `"api.anthropic.com"` | prober | DNS reference checked even when Claude diagnosis is off. If set to `null`, keep a name in `domains` or `dns_controls`. |
+| `dns_controls` | `["www.apple.com", "www.microsoft.com"]` | prober | Up to eight additional references. Older files that specify `domains` or `control_domain` alone retain their list. |
+| `service_checks` | `[]` | service monitoring | Optional service checks. A service failure alone does not open a connectivity incident. |
+| `recovery_mode` | `"observe"` | recovery | Choose `observe`, `assist`, `automatic` or `resilient`. Older files with failover enabled and no mode use `resilient`. |
+| `recovery_notifications` | `true` | recovery | Allow notifications when the connection recovers. |
 | `poll_interval_seconds` | `30` | main loop | How often the connectivity probe runs |
 | `failure_threshold` | `2` | flap gate | Consecutive failed probes before declaring an incident |
 | `success_threshold` | `2` | flap gate | Consecutive healthy probes before clearing an incident |
@@ -88,17 +92,20 @@ below (from `netdnsmonitor/config.py`). Config file lives at
 | `resolution_batch_deadline_seconds` | `240` | resolution monitor | Wall-clock ceiling on one batch; must stay below `resolution_interval_seconds` |
 | `resolution_timeout_seconds` | `2.0` | resolution monitor | Intended per-domain timeout. **Not enforceable** -- see [the note below](#the-timeout-that-isnt) |
 | `resolution_max_workers` | `10` | resolution monitor | Thread pool size for parallel resolution |
-| `ping_host` | `"8.8.8.8"` | ping heartbeat | Host sent one ICMP echo request every `ping_interval_seconds`. Point elsewhere if your network filters ICMP to it |
-| `ping_interval_seconds` | `5` | ping heartbeat | Heartbeat cadence -- how often the stats and the Dock tile refresh |
-| `ping_timeout_seconds` | `2.0` | ping heartbeat | Per-ping ceiling. A failed ping takes roughly this long to give up, so keep it well under the cadence |
-| `ping_failure_threshold` | `2` | ping heartbeat | Consecutive failed pings before the alert fires. `1` is the literal reading; the default is `2` because lone dropped Wi-Fi packets were each opening an episode |
-| `ping_alert_repeat_seconds` | `0` | ping heartbeat | `0` = one alert per outage. Set to e.g. `300` to be re-alerted every 5 minutes while the network stays down |
+| `ping_host_v6` | `"2001:4860:4860::8888"` | ping heartbeat | First address to try. Set to `null` to skip. |
+| `ping_host` | `"8.8.8.8"` | ping heartbeat | Primary IPv4 address. |
+| `ping_fallback_host` | `"1.1.1.1"` | ping heartbeat | Backup address. Set to `null` to skip. |
+| `ping_host_name` | `"dns.google"` | ping heartbeat | Last target, using IPv6 if time remains. Set to `null` to skip. |
+| `ping_interval_seconds` | `5` | ping heartbeat | Time between heartbeats. |
+| `ping_timeout_seconds` | `2.0` | ping heartbeat | Shared deadline across the entire target list. |
+| `ping_failure_threshold` | `2` | ping heartbeat | Consecutive failed heartbeats before the warning. |
+| `ping_alert_repeat_seconds` | `0` | ping heartbeat | One warning until a reply. Set to `300` to repeat every five minutes while replies remain absent. |
 | `ping_loss_window` | `12` | ping heartbeat | How many recent pings the loss percentage averages over. 12 at a 5s cadence is the last minute |
 | `ui_refresh_seconds` | `1` | dashboard | How often the window repaints and picks up a finished troubleshooting step |
 | `open_dashboard_at_launch` | `true` | dashboard | Open the window shortly after launch, ordered front without stealing focus |
 | `forensic_log_path` | `~/Library/Application Support/net-dns-monitor/forensic-log.jsonl` | forensic log | Append-only journal, written as each event happens |
 | `forensic_episodes_dir` | `~/Library/Application Support/net-dns-monitor/episodes` | forensic log | Per-episode `.md`/`.json` write-ups, produced on recovery |
-| `peer_discovery_enabled` | `true` (direct), `false` (Mac App Store) | peer discovery | Announce on the LAN and look for other instances. `false` disables peer broadcasts and the peer listener. |
+| `peer_discovery_enabled` | `false` | peer discovery | Share hostname and health on the LAN. Direct builds also require trust for the current network. |
 | `peer_port` | `45737` | peer discovery | UDP port for announce/probe/pong |
 | `peer_announce_seconds` | `300` | peer discovery | Re-announce and heartbeat every known peer on this cadence |
 | `peer_current_seconds` | `600` | peer discovery | Heard from within this window counts as `current`. Two announce intervals, so one dropped broadcast is not a demotion |
@@ -209,7 +216,7 @@ python -m netdnsmonitor.app
 
 A status icon appears in the menu bar: 🟢 healthy / 🟡 flaky / 🔴 incident
 (see [Menu bar reference](#menu-bar-reference)). The default configuration
-checks DNS using the control domain. The app runs two independent DNS
+checks DNS using three reference names. The app runs two independent DNS
 checks on separate schedules.
 
 1. **Connectivity poll** (`poll_interval_seconds`, default 30s) -- feeds
@@ -291,19 +298,21 @@ Every `poll_interval_seconds`:
 
 1. **Probe** -- TCP-connects to `external_targets` / `internal_targets`
    (not ICMP ping, which is often filtered and gives false negatives) and
-   checks DNS using the control domain, your configured names and any
-   names learned from failed lookups in the system log.
-2. **Classify** -- splits the result into `healthy`, `network` (can't reach
-   anything), `dns` (reachable but names won't resolve), or `unclassified`
-   (either measurement is unavailable). If one measurement succeeds and
-   the other is unknown, the gate keeps its current state. A measured
-   failure or two missing measurements count as a failed poll.
+   checks DNS using configured references and learned names.
+2. **Classify** the readings as `healthy`, `network`, `dns` or `unclassified`.
+   A broad DNS failure needs a complete check with no name resolving and
+   at least two distinct references reporting timeouts, temporary failures
+   or lookup errors. An individual blocked name cannot confirm an outage.
+   If a reading is missing and no measurement shows a failure, the gate
+   keeps its current state.
 3. **Anti-flap gate** -- an incident is only declared after
    `failure_threshold` consecutive bad probes, and only cleared after
    `success_threshold` consecutive good ones, so a single missed check
    (laptop asleep, brief Wi-Fi roam) doesn't trigger the full pipeline.
 4. **Offline troubleshooting ladder** -- runs on the `healthy -> incident`
-   transition, branching on classification:
+   transition. **Observe** skips repairs. Automatic repairs require a
+   trusted network, an eligible mode and a direct Premium build. See
+   [recovery modes](docs/RELIABILITY.md) before enabling changes.
    - The **network ladder** checks the interface and default route. In
      Premium, DHCP renewal requires an elevated grant covering that
      interface. Toggling the network service stays manual.
@@ -602,20 +611,11 @@ every step taken, **why** it was taken, and what it returned.
 
 ### What counts as one episode
 
-The app has two detectors on different clocks, and neither alone can answer the
-question:
-
-| Detector | Notices | Acts |
-| --- | --- | --- |
-| ping heartbeat (5s) | within seconds | never -- it only displays and alerts |
-| anti-flap gate (30s) | after debounce, so ~60s+ | runs the whole ladder, escalates, writes a report |
-
-So an episode **opens on the first "down" from either detector** and **closes only
-when both agree the network is back**. The heartbeat supplies the timing, the gate
-supplies the actions, and one document covers both. A gate incident declared while
-the heartbeat is already down joins the open episode rather than starting a second
-one; a DNS incident declared while ICMP still answers opens one on its own and is
-closed by the gate clearing, not by the heartbeat.
+A ping warning or a confirmed incident opens the episode. A later alert
+joins the same timeline. Once both signals clear, the app writes the
+episode summary. DNS can fail while ping still works, and a network can
+filter ping even when DNS and web access work. History excludes ping-only
+episodes from measured downtime.
 
 ### Two artifacts
 
@@ -636,12 +636,12 @@ table so one step's output cannot break the rendering of every row after it.
 
 ## Feature: LAN peer discovery
 
-Peer discovery is on by default in direct builds and off by default in the
-Mac App Store edition. When enabled, it looks for other copies of the monitor
-on the local network.
+Discovery is off by default in both editions. Direct builds also require
+you to trust the current network. If the network identity changes, check
+the profile before sharing again.
 
-- **At launch** it announces (on the first sweep -- nothing about this blocks
-  startup) and probes every host it remembers from the previous run.
+- **At launch**, enabled discovery announces this Mac and probes known
+  peers. Signed discovery starts with an empty registry.
 - **Every `peer_announce_seconds`** (default 300) it re-announces and then
   heartbeats every known peer with a probe, which each peer answers with a pong.
 
@@ -710,25 +710,20 @@ open a discovery socket has its priorities backwards.
   ```
   61ms 1.2M↓0.3M↑ 🟢 Net/DNS: healthy
   61ms 8% 340K↓12K↑ 🟢 Net/DNS: healthy
-  no reply 🔴 Net/DNS: ping issue
+  no reply 🟡 Net/DNS: ping issue
   ```
 
-  Round-trip time to `ping_host`, then packet loss over the last
+  Round-trip time to the first target that replies, then packet loss over the last
   `ping_loss_window` pings *only when it is nonzero* (menu bar width is
   scarce), then throughput in bits per second, down and up. All of it refreshes
   every `ping_interval_seconds` (default 5). `--ms` means no ping has come back
   yet, which is the first few seconds after launch.
-- **Status icon, three states from two small heuristics:**
-  - 🟢 healthy -- no recent probe failures.
-  - 🟡 flaky -- at least one consecutive probe failure, but still below
-    `failure_threshold`, so no incident has been declared yet. An early
-    warning the binary healthy/incident split wouldn't otherwise show.
-  - 🔴 incident -- the anti-flap gate has declared one (with the layer,
-    e.g. "🔴 Net/DNS: dns issue"), **or** the ping heartbeat is failing, which
-    reads "🔴 Net/DNS: ping issue". The heartbeat drives the indicator
-    directly because the gate debounces a 30-second poll and would otherwise
-    leave the menu bar green for up to a minute after the network dropped. A
-    real gate-declared incident keeps its own more specific label.
+- **Status icon**
+  - 🟢 Healthy when the checks pass.
+  - 🟡 Flaky while probe failures are below the incident threshold.
+    **Ping issue** also appears in amber after repeated missed heartbeats.
+  - 🔴 The incident gate has confirmed a failure. Its diagnosis takes
+    precedence over a ping warning.
   - Independent of all three: if the most recent resolution-monitor batch
     (see [resolution monitor](#feature-dns-resolution-monitor-every-ever-stalled-domain))
     had any failed domain, the title gets a `N/total resolution fails`
@@ -740,60 +735,26 @@ open a discovery socket has its priorities backwards.
 - **"Open last report"** -- opens the most recent incident report's
   Markdown file in your default browser. Shows a notification instead if
   no incident has occurred yet.
-- **"Test network alert"** -- fires the network-failed alert on demand: the
-  Dock bounces and a notification appears. Use it once after installing to
-  confirm alerts actually reach you. Whether macOS draws a notification banner
-  depends on notification authorisation for this bundle, which the app cannot
-  check from the inside; if the Dock bounces but no banner appears, allow
-  Net-DNS-Monitor under System Settings → Notifications. Every alert also
-  writes an `[alert]` line to the app log, so `net-dns-monitor-service logs`
-  will show whether the app decided to alert regardless.
+- **Test network alert** sends a sample **Ping unavailable** notification.
+  If the banner is missing, check System Settings → Notifications and the
+  app log for an `[alert]` entry. The log confirms the app tried to notify
+  you. macOS decides whether to display the banner.
 
-## Feature: ping heartbeat and the network-failed alert
+## Feature: ping heartbeat and confirmation
 
-Every `ping_interval_seconds` (default 5) the app sends one ICMP echo request
-to `ping_host` (default `8.8.8.8`) and reads the interface byte counters. That
-pair drives the statistics in the menu bar, the Dock tile, and the alert.
+Every five seconds by default, the heartbeat tries the IPv6 address, then
+the primary and fallback IPv4 addresses. It can try the hostname over IPv6
+with any time left. The first reply ends the check. All targets share the
+same two-second deadline. See [Configuration](#configuration) to change them.
 
-When a ping fails, the app **bounces the Dock icon** (a critical-priority
-attention request, so it keeps bouncing until you activate the app) and posts a
-**"network failed" notification** naming the host and the error.
+After two failed heartbeats, **Ping unavailable** warns you once without
+bouncing the Dock icon. The app requests a connectivity poll. Compare
+**Internet by address** and **DNS** in Overview before changing anything.
+If both pass, your network may simply filter ICMP. A successful ping
+rearms the warning. It cannot clear a confirmed DNS incident.
 
-The alert is edge-triggered. At a 5-second cadence, alerting on every failed
-ping would mean twelve bounces and twelve notifications a minute for as long as
-the network is down -- precisely when you can do least about it. So it fires on
-the transition into failure and then goes quiet. Recovery cancels the bounce
-and re-arms the alert, so the next outage alerts again.
-
-Tuning:
-
-| Key | Default | Effect |
-| --- | --- | --- |
-| `ping_host` | `8.8.8.8` | What to ping. Point elsewhere if your network filters ICMP to this address. |
-| `ping_interval_seconds` | `5` | Heartbeat cadence. |
-| `ping_timeout_seconds` | `2.0` | Per-ping ceiling. A failed ping takes about this long to give up. |
-| `ping_failure_threshold` | `2` | Consecutive failed pings before alerting. Set to `1` to alert on every dropped packet. |
-| `ping_alert_repeat_seconds` | `0` | `0` = one alert per outage. Set to `300` to be re-alerted every 5 minutes while down. |
-| `ping_loss_window` | `12` | How many recent pings the loss percentage averages over. 12 at 5s is the last minute. |
-
-Two deliberate boundaries:
-
-- **The heartbeat never repairs anything.** It does not touch the anti-flap
-  gate, the troubleshooting ladder, Claude escalation, or incident reports.
-  Those stay behind the debounced 30-second poll, because acting on a false
-  positive there costs flushed DNS caches and API calls, while a false positive
-  here costs one unnecessary Dock bounce.
-- **It uses ICMP where the incident prober deliberately does not.** `prober.py`
-  avoids ICMP because it is widely filtered and a filtered target reads as a
-  false "down". That reasoning still holds for incident detection; for a
-  display-and-alert heartbeat against one host you named explicitly, a filtered
-  path only degrades the display. See `netdnsmonitor/ping.py`.
-
-The ping runs on a worker thread, never on the run loop: a failed ping takes
-about 3 seconds to give up, and doing that inline would freeze the UI and both
-other timers for most of every cycle throughout an outage. The consequence is
-that the display trails the ping by one cadence, the same trade the resolution
-batch already makes.
+The heartbeat runs on a worker thread. Only the separate incident gate
+can start automatic diagnosis, escalation or repair.
 
 ## Permissions
 
@@ -913,7 +874,7 @@ tested separately, on its own). The rest needs a real macOS run loop.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Menu bar title stuck on "starting..." | App hasn't completed its first poll tick yet | Wait one `poll_interval_seconds` cycle |
-| Configuration rejected because both `domains` and `control_domain` are empty | DNS checks need at least one configured name | Restore the default control domain or add a reliable name to `domains` |
+| Configuration rejected because no DNS references remain | The app needs at least one reference | Set `control_domain`, `domains` or `dns_controls`. Choose at least two distinct names for outage confirmation. |
 | Menu bar shows "unclassified issue" | External reachability or DNS results are missing | Check the last report for missing probe results and fields listed in `deadline_skipped` |
 | No incident reports ever appear | The failure threshold has not been reached, or the app cannot save reports | Check recent probe results, `failure_threshold` and `reports_dir` permissions |
 | No resolution log on a fresh install | A full resolution interval may not have elapsed or all anchors may be disabled | Check the interval and DNS names under Settings, then confirm the log directory is writable. See [initial readings](#how-a-new-resolution-log-starts). |
@@ -934,7 +895,7 @@ Modules, all in `netdnsmonitor/`. The list matches `ls netdnsmonitor/*.py`
 (`__init__.py` is empty); each purpose comes from the module docstring.
 
 - `ai_consent.py` -- explicit, versioned, revocable permission before incident data goes to Anthropic
-- `alert.py` -- Dock bounce + network-failed notification when the ping heartbeat fails
+- `alert.py` sends the Ping unavailable notification.
 - `anthropic_escalator.py` -- the Claude API call itself, on an already-redacted bundle
 - `app.py` -- the rumps menu bar shell; wires the tested modules to timers and menus
 - `classifier.py` -- network-vs-DNS-vs-healthy-vs-unclassified split
@@ -1027,7 +988,7 @@ Outside the package:
 
 ### How a new resolution log starts
 
-Each resolution pass adds the configured domains and control domain to
+Each resolution pass adds the configured domains and DNS controls to
 the retry list, removing duplicates. This provides initial readings on a
 fresh install. Existing stalled names stay in rotation. To include a new
 site, add it to the monitored domains in Settings. The monitor does not

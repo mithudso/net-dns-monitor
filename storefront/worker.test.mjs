@@ -133,6 +133,12 @@ test("search discovery serves only canonical public pages and preserves private 
     assert.equal(destination.status, 200);
     assert.ok((await destination.text()).includes(`rel="canonical" href="${location}"`));
   }
+  // The public summary must preserve the same recovery limits as the product page.
+  for (const path of ["/", "/llms-full.txt"]) {
+    const text = await (await hit(path)).text();
+    assert.match(text, /1\.2[^.]*automatic repairs[^.]*trusted network[^.]*Automatic or Resilient/i);
+    assert.doesNotMatch(text, /as soon as it detects a problem/i);
+  }
   const privacyAlias = await hit("https://www.netdnsmonitor.com/privacy?ref=store");
   assert.equal(privacyAlias.headers.get("Location"), origin + "/privacy/?ref=store");
   for (const publicAlias of [

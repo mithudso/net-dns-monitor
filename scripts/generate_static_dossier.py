@@ -183,7 +183,7 @@ def main() -> None:
         "- Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]\n"
         "- External effects: docs/external-calls.md; its numeric anchors are dated. "
         "[src: docs/external-calls.md#L1]\n"
-        "- Monitoring, recovery modes and private export. [src: docs/RELIABILITY.md#L1]\n"
+        "- Stall recap, service checks, network trust, history and PDF export. [src: docs/RELIABILITY.md#L1]\n"
         "- Direct downloads, signatures and update verification. [src: docs/DIRECT_RELEASE.md#L1]\n"
         "- Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]\n"
         "- DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]\n"
@@ -199,13 +199,18 @@ def main() -> None:
         + "\nFind every census path in docs/llms/llms-filemap.txt. [src: docs/llms/manifest.json]\n",
         "llms-small.txt": header("small retrieval guide")
         + routes
+        + "\n**Connection diagnosis**\n\n"
+        + "- Reconcile partial DNS and failed address checks. [src: netdnsmonitor/classifier.py]\n"
+        + "- Check trust and repair permission before acting. [src: netdnsmonitor/network_profiles.py]\n"
+        + "- Compare recorded time with coverage gaps. [src: netdnsmonitor/observations.py]\n"
+        + "- Keep local detail out of shared summaries. [src: netdnsmonitor/incident_history.py]\n"
         + "\nEvery filemap card is shallow. The separate review scope appears "
         "in docs/llms/manifest.json. [src: docs/llms/manifest.json]\n",
         "llms-facts.txt": header("bounded static facts")
         + "- CI checks the app, DevSearch and storefront separately. [src: .github/workflows/ci.yml]\n"
         + "- The shipped defaults must match DEFAULT_CONFIG. [src: tests/test_config.py]\n"
         + "- Either missing probe result means unclassified. [src: netdnsmonitor/classifier.py]\n"
-        + "- Store builds disable peer discovery by default. [src: netdnsmonitor/distribution.py]\n"
+        + "- New installs start in Observe with discovery off. [src: netdnsmonitor/config.py]\n"
         + "- Release history records dated evidence of submission. [src: docs/APP_STORE_CHECKLIST.md]\n"
         + "- The checkout index and DevSearch use separate storage. [src: docs/MCP.md]\n",
         "llms-filemap.txt": header("complete source census with shallow cards")
@@ -235,6 +240,26 @@ def main() -> None:
     }
     # Keep the entrypoint small. The longer guide can point directly to
     # implementation and tests without duplicating the hand-maintained map.
+    diagnostics = {
+        f"netdnsmonitor/{name}.py"
+        for name in (
+            "activity",
+            "activity_chart",
+            "classifier",
+            "incident_history",
+            "isp_pdf",
+            "network_profiles",
+            "observations",
+            "overview",
+            "peer_net",
+            "profile_state",
+            "recovery",
+            "reliability",
+            "replay",
+            "service_monitor",
+            "status",
+        )
+    }
     texts["llms-full.txt"] = (
         header("bounded guide to the source tree")
         + routes
@@ -243,6 +268,12 @@ def main() -> None:
             f"- {entry['purpose']} [src: {entry['path']}]\n"
             for entry in index["files"]
             if entry["importance"] == "critical" and entry.get("purpose")
+        )
+        + "\n**Diagnostic journeys**\n\n"
+        + "".join(
+            f"- {entry['purpose']} [src: {entry['path']}]\n"
+            for entry in index["files"]
+            if entry["path"] in diagnostics and entry["importance"] != "critical"
         )
         + "\n**Further reading**\n\n"
         + "- Inspect the remaining component descriptions and entry symbols. "

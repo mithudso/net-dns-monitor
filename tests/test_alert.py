@@ -152,7 +152,7 @@ def test_network_failed_names_the_host_and_the_error(capsys):
     err = capsys.readouterr().err
     assert "8.8.8.8" in err
     assert "failed" in err.lower()
-    assert app.attention_requests == [0]
+    assert app.attention_requests == []
 
 
 def test_network_failed_logs_even_without_an_error_string(capsys):

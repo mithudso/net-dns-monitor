@@ -1,5 +1,5 @@
 {
-  "generated_from": "Static source and workflow review on 2026-12-30. Selected entry points, no semantic indexing.",
+  "generated_from": "Static source and workflow review on 2026-12-31. Selected entry points, no semantic indexing.",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -274,6 +274,26 @@
       ]
     },
     {
+      "path": "netdnsmonitor/activity.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots.",
+      "read_when": "Trace activity through reliability.",
+      "entry_symbols": [
+        "Activity"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/activity_chart.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Renders the native activity calendar, time zoom, event markers and selectable measurement overlays.",
+      "read_when": "Trace activity chart through overview.",
+      "entry_symbols": [
+        "Reading"
+      ]
+    },
+    {
       "path": "netdnsmonitor/ai_consent.py",
       "role": "library",
       "importance": "high",
@@ -290,7 +310,7 @@
       "path": "netdnsmonitor/alert.py",
       "role": "library",
       "importance": "normal",
-      "purpose": "Dock bounce, notification and an [alert] stderr line when the ping heartbeat fails or recovers.",
+      "purpose": "Ping availability notification and recovery logging. A missed ping alone cannot announce a connection outage.",
       "read_when": "The network-failed alert does not appear.",
       "entry_symbols": [
         "network_failed",
@@ -335,11 +355,12 @@
       "path": "netdnsmonitor/classifier.py",
       "role": "library",
       "importance": "high",
-      "purpose": "classify(external_reachable, dns_ok): healthy, network, dns or unclassified; None gives unclassified.",
+      "purpose": "Classify address and DNS evidence. A single failed DNS reference is insufficient for automatic repair.",
       "read_when": "Changing how a probe result maps to an incident type.",
       "entry_symbols": [
         "Classification",
-        "classify"
+        "classify",
+        "dns_health"
       ]
     },
     {
@@ -678,6 +699,16 @@
       ]
     },
     {
+      "path": "netdnsmonitor/incident_history.py",
+      "role": "module",
+      "importance": "high",
+      "read_when": "Review incident history behavior and regression tests.",
+      "purpose": "Search episodes locally. Assemble the separate allowlisted report before preview and export.",
+      "entry_symbols": [
+        "summarize"
+      ]
+    },
+    {
       "path": "netdnsmonitor/interface_probe.py",
       "role": "library",
       "importance": "high",
@@ -689,6 +720,17 @@
         "default_device_index",
         "IP_BOUND_IF",
         "IPV6_BOUND_IF"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/isp_pdf.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review.",
+      "read_when": "Trace isp pdf through reliability.",
+      "entry_symbols": [
+        "render",
+        "write"
       ]
     },
     {
@@ -753,6 +795,17 @@
       ]
     },
     {
+      "path": "netdnsmonitor/network_profiles.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe.",
+      "read_when": "Trace network profiles through app, headless.",
+      "entry_symbols": [
+        "network_context",
+        "NetworkProfiles"
+      ]
+    },
+    {
       "path": "netdnsmonitor/notifications.py",
       "role": "library",
       "importance": "high",
@@ -766,17 +819,38 @@
       ]
     },
     {
+      "path": "netdnsmonitor/observations.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings.",
+      "read_when": "Trace observations through activity, reliability.",
+      "entry_symbols": [
+        "Log",
+        "coverage_report",
+        "track_record"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/overview.py",
+      "role": "module",
+      "importance": "high",
+      "read_when": "Review overview behavior and regression tests.",
+      "purpose": "Display native health cards, profile choices, first-run guidance and incident search with PDF export.",
+      "entry_symbols": [
+        "PAGES",
+        "PERIODS"
+      ]
+    },
+    {
       "path": "netdnsmonitor/peer_net.py",
       "role": "library",
       "importance": "normal",
-      "purpose": "UDP peer discovery (ndm-peer/1): announce, probe, pong; unauthenticated.",
+      "purpose": "Opt-in UDP announcements and peer probes with optional signed messages and a network eligibility check.",
       "read_when": "Changing peer discovery or its trust rules.",
       "entry_symbols": [
         "PeerNetwork",
         "build_message",
-        "parse_message",
-        "broadcast_addresses",
-        "local_networks"
+        "parse_message"
       ]
     },
     {
@@ -833,13 +907,23 @@
       "path": "netdnsmonitor/prober.py",
       "role": "library",
       "importance": "high",
-      "purpose": "TCP reachability race and DNS resolution under one shared deadline; None means not probed.",
+      "purpose": "Race TCP targets and resolve names under a shared deadline. Keep per-name evidence and distinguish partial coverage.",
       "read_when": "Changing incident detection probes or their timeouts.",
       "entry_symbols": [
         "make_prober",
         "resolve_all",
-        "default_connect",
-        "default_resolve"
+        "default_connect"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/profile_state.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Serializes private profile edits and persists rolling repair budgets across restarts.",
+      "read_when": "Trace profile state through network_profiles, recovery.",
+      "entry_symbols": [
+        "AttemptLedger",
+        "edit_record"
       ]
     },
     {
@@ -851,6 +935,26 @@
       "entry_symbols": [
         "make_query_log_reader",
         "extract_top_domains"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/recovery.py",
+      "role": "module",
+      "importance": "high",
+      "read_when": "Review recovery behavior and regression tests.",
+      "purpose": "Check per-network consent, maintenance, cooldown and the rolling repair budget before attempting a change.",
+      "entry_symbols": [
+        "RecoveryPolicy"
+      ]
+    },
+    {
+      "path": "netdnsmonitor/reliability.py",
+      "role": "module",
+      "importance": "high",
+      "read_when": "Review reliability behavior and regression tests.",
+      "purpose": "Deliver read-only recaps, trusted-connection choices, service results and reviewed reports on the main thread.",
+      "entry_symbols": [
+        "ReliabilityController"
       ]
     },
     {
@@ -1003,6 +1107,18 @@
       ]
     },
     {
+      "path": "netdnsmonitor/replay.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Formats recent observations, available before and after measurements and menu trends. No I/O.",
+      "read_when": "Trace replay through activity, app.",
+      "entry_symbols": [
+        "recap",
+        "compare",
+        "sparkline"
+      ]
+    },
+    {
       "path": "netdnsmonitor/report.py",
       "role": "schema",
       "importance": "critical",
@@ -1075,6 +1191,18 @@
       ]
     },
     {
+      "path": "netdnsmonitor/service_monitor.py",
+      "role": "module",
+      "importance": "high",
+      "purpose": "Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable.",
+      "read_when": "Trace service monitor through activity, config.",
+      "entry_symbols": [
+        "ServiceMonitor",
+        "validate_checks",
+        "vpn_guidance"
+      ]
+    },
+    {
       "path": "netdnsmonitor/service_order.py",
       "role": "library",
       "importance": "high",
@@ -1127,14 +1255,12 @@
       "path": "netdnsmonitor/status.py",
       "role": "library",
       "importance": "high",
-      "purpose": "Menu bar title and status text.",
+      "purpose": "Render one shared status for the menu bar, Dock, mini window and peers. Ping alone turns it amber.",
       "read_when": "Changing what the menu bar or :status shows.",
       "entry_symbols": [
         "build_title",
         "status_state",
-        "format_stats",
-        "build_status_report",
-        "build_failover_lines"
+        "format_stats"
       ]
     },
     {

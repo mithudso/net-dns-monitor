@@ -9,6 +9,7 @@ so the defaults cannot reach real user data, but pointing it explicitly is what
 lets these assert against the documents on disk.
 """
 
+import ipaddress
 import pathlib
 import threading
 import time
@@ -196,6 +197,13 @@ def test_a_raise_in_the_repaint_does_not_kill_the_ui_timer(tmp_path):
     app = make_app(tmp_path)
     app.open_dashboard()
 
+    # Repaints consult the peer registry only after discovery and trust are enabled.
+    app.config["peer_discovery_enabled"] = True
+    app.profiles.read = lambda: {"identity": "test", "subnet": ipaddress.IPv4Network("127.0.0.0/8")}
+    app.profiles.refresh()
+    app.profiles.choose("profile_trust", app.profiles.key)
+    assert app.profiles.can_share()
+
     def corrupted():
         raise RuntimeError("registry corrupted")
 
@@ -203,7 +211,7 @@ def test_a_raise_in_the_repaint_does_not_kill_the_ui_timer(tmp_path):
 
     app.ui_tick()  # returns rather than raising
 
-    assert "RuntimeError" in app.last_tick_error
+    assert app.last_tick_error == "RuntimeError"
 
 
 # --- troubleshooting buttons -------------------------------------------------
@@ -462,6 +470,30 @@ def test_no_secondary_button_falls_through_to_the_ladder(tmp_path, action_id):
     assert action_id in _HANDLERS, f"{action_id} has no handler in this table"
     assert called == [_HANDLERS[action_id]]
     assert "Unknown step" not in "".join(output)
+    assert app._action_thread is None
+
+
+@pytest.mark.parametrize("status", ["queued", "denied", "no-bundle", "failed:RuntimeError"])
+def test_alert_button_reports_framework_status_without_simulating_an_outage(
+    tmp_path, monkeypatch, status
+):
+    app = make_app(tmp_path)
+    output = []
+    app._append_output = output.append
+    requests = []
+
+    def notify(message, title):
+        requests.append((title, message))
+        return status
+
+    monkeypatch.setattr("netdnsmonitor.alert.notify", notify)
+    monkeypatch.setattr("netdnsmonitor.alert.network_failed", lambda *a, **k: pytest.fail("outage"))
+    monkeypatch.setattr("netdnsmonitor.alert.bounce_dock", lambda *a, **k: pytest.fail("bounce"))
+    app.handle_dashboard_action("test_alert")
+
+    assert requests == [("Net-DNS-Monitor · Test alert", "This is a test notification.")]
+    assert output == [f"Test alert · UserNotifications status {status}\n"]
+    assert app.forensic.episode is None
     assert app._action_thread is None
 
 
@@ -869,7 +901,7 @@ def test_the_dock_tile_is_not_repainted_on_every_heartbeat(tmp_path, monkeypatch
 
 
 def test_a_status_change_repaints_the_dock_tile_immediately(tmp_path, monkeypatch):
-    """The throttle must not delay the thing that matters. Green to red is urgent
+    """The throttle must not delay the thing that matters. Green to amber is urgent
     and rare; the number changing is neither.
     """
     app = make_app(tmp_path)
@@ -883,7 +915,7 @@ def test_a_status_change_repaints_the_dock_tile_immediately(tmp_path, monkeypatc
     app._refresh_title()
 
     assert len(calls) > before
-    assert calls[-1][0] == "incident"
+    assert calls[-1][0] == "flaky"
 
 
 def test_the_control_domain_is_listed_as_checked(tmp_path):

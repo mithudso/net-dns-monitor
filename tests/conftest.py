@@ -237,3 +237,9 @@ def no_real_system_probes(request, monkeypatch):
         monkeypatch.setattr(
             "netdnsmonitor.system_log.make_log_reader", lambda *a, **k: _empty_log_reader
         )
+
+
+@pytest.fixture(autouse=True)
+def no_live_profiles(monkeypatch):
+    """Never ask the signing Mac for its active connection or local DNS settings."""
+    monkeypatch.setattr("netdnsmonitor.network_profiles.network_context", lambda: {})

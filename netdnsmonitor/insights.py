@@ -54,9 +54,10 @@ def _local(model: str, measurements: dict, connection: Callable) -> str:
             "model": model,
             "stream": False,
             "system": (
-                "Compare recorded macOS network incidents. Suggest one tentative explanation "
-                "and a non-disruptive way to check it in two short sentences. Monitoring "
-                "coverage is unknown. Do not infer a cause, recovery or successful repair. "
+                "Compare only the recorded incident counts and durations. In one short "
+                "sentence, describe an observed pattern or say there is too little evidence "
+                "to identify one. In a second short sentence, suggest one read-only check. "
+                "Coverage is unknown. Do not infer a cause, recovery or successful repair. "
                 "Do not provide commands, links or instructions to change settings."
             ),
             "prompt": json.dumps(measurements),

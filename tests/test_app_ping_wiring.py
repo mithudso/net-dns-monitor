@@ -111,11 +111,11 @@ def test_throughput_appears_in_the_title_once_two_samples_exist(tmp_path):
     assert "↑" in app.title
 
 
-def test_a_failed_ping_shows_no_reply_and_turns_the_indicator_red(tmp_path):
+def test_a_failed_ping_shows_no_reply_and_turns_the_indicator_amber(tmp_path):
     app = make_app(tmp_path, result=FAIL)
     run_heartbeat(app)
     assert PING_DOWN_TEXT in app.title
-    assert "\U0001f534" in app.title
+    assert "\U0001f7e1" in app.title
     assert app.ping_stats["down"] is True
 
 

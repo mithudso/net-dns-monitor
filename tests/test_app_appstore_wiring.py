@@ -449,7 +449,7 @@ def test_store_build_starts_with_peer_discovery_off(tmp_path):
     """The broadcast discloses the hostname and triggers the Local Network
     prompt, so the store build waits for the user to turn it on."""
     assert build_app(tmp_path).config["peer_discovery_enabled"] is False
-    assert build_app(tmp_path, capabilities=DIRECT).config["peer_discovery_enabled"] is True
+    assert build_app(tmp_path, capabilities=DIRECT).config["peer_discovery_enabled"] is False
 
 
 def test_store_build_honours_peer_discovery_set_in_the_file(tmp_path):

@@ -280,7 +280,11 @@ def test_default_config_probes_the_control_domain_so_pruning_can_work(tmp_path):
     could never be identified as dead and would pin a false incident.
     """
     app = _app(tmp_path)
-    assert anchor_domains(app.config) == [app.config["control_domain"]]
+    assert anchor_domains(app.config) == [
+        app.config["control_domain"],
+        "www.apple.com",
+        "www.microsoft.com",
+    ]
     assert app.config["control_domain"]
 
 
@@ -312,7 +316,9 @@ def test_the_wired_prober_evicts_a_dead_learned_domain_on_a_healthy_tick(tmp_pat
     # dead, not the resolver. make_prober is replaced rather than its default
     # resolve_fn patched, because that default is bound at definition time and
     # a module-level patch would leave the test hitting real DNS.
-    def fake_make_prober(external_targets, internal_targets, domains, timeout=2.0):
+    def fake_make_prober(external_targets, internal_targets, domains, timeout=2.0, *, anchors=None):
+        assert anchors == ["example.com"]
+
         def prober():
             names = list(domains() if callable(domains) else domains)
             results = {name: name == "example.com" for name in names}

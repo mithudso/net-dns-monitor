@@ -48,6 +48,7 @@ def jobs(tmp_path, monkeypatch):
         ping_stats={},
         fault_verdict=None,
         failover=None,
+        peer_network=None,
         peer_error=None,
         choice_prompt=Mock(return_value=False),
         _notify=Mock(),
@@ -61,6 +62,7 @@ def jobs(tmp_path, monkeypatch):
         _permission_rows=lambda: [],
     )
     controller = reliability.ReliabilityController(app)
+    app.reliability = controller
     controller.summary_due = float("inf")
     controller.monitor = Mock()
     controller.updater = Mock()

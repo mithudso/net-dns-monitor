@@ -1,30 +1,14 @@
-"""Decides what a stream of ping results means: is the network down, what is
-the recent loss rate, and should an alert fire right now.
+"""Track missing ping replies, recent loss and when to warn.
 
-Pure state, no I/O and no AppKit, so the alerting policy is testable without a
-run loop -- the same split status.py has from app.py. ping.py performs the
-pings; alert.py raises the alert; this decides.
+ICMP can be filtered even on a working network. The app uses independent
+address and DNS checks to decide whether connectivity failed. This class
+tracks the heartbeat alone, with no I/O or AppKit dependencies.
 
-Why the alert is edge-triggered
--------------------------------
-"If it fails a ping, alert" taken literally at a 5-second cadence means twelve
-Dock bounces and twelve notifications per minute for as long as the network is
-down, which is when the user can least do anything about it. So the alert fires
-on the transition into failure and then stays quiet. One outage, one alert.
-Recovery re-arms it, so a second outage alerts again.
-
-`failure_threshold` defaults to 1 *here*, which is the literal reading of the
-request: a single dropped echo request alerts. The shipped config default is 2,
-changed on measured evidence that lone dropped Wi-Fi packets were each opening a
-forensic episode and bouncing the Dock (see config.py). This class keeps 1 so the
-literal behaviour stays the documented, tested primitive and the policy decision
-lives in one place -- the config.
-
-`alert_repeat_seconds` defaults to 0, meaning never re-alert during one
-outage. Set it to e.g. 300 to be nagged every 5 minutes while it stays down.
-Note the Dock bounce itself is a critical-priority request, which keeps
-bouncing until the app is activated, so a long outage remains visible without
-any repeat.
+The constructor defaults to warning on the first miss. The shipped policy
+requires two consecutive misses so one dropped packet cannot trigger a
+warning. A reply re-arms the warning. By default each uninterrupted run
+of missed replies generates one warning. A positive alert_repeat_seconds
+allows reminders while the target remains silent.
 """
 
 from collections import deque

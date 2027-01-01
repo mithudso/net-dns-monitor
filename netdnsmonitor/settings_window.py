@@ -58,7 +58,8 @@ GROUPS = [
     (
         "Recovery and alerts",
         [
-            ("recovery_mode", "Recovery mode", "str"),
+            ("profile_label", "Label for next trusted network", "str"),
+            ("recovery_mode", "Recovery for newly trusted networks", "str"),
             ("repair_budget", "Repairs per hour", "int"),
             ("repair_cooldown_seconds", "Cooldown per repair (seconds)", "int"),
             ("maintenance_window", "Pause repairs (HH:MM-HH:MM)", "str"),
@@ -89,6 +90,7 @@ GROUPS = [
     (
         "Ping heartbeat",
         [
+            ("menu_sparkline", "Show menu bar latency trend", "bool"),
             ("ping_host_v6", "IPv6 host to ping first (blank = off)", "str"),
             ("ping_host", "Host to ping", "str"),
             ("ping_fallback_host", "Fallback host to ping (blank = off)", "str"),
@@ -108,6 +110,8 @@ GROUPS = [
             ("poll_interval_seconds", "Probe every (seconds)", "int"),
             ("failure_threshold", "Incident after N failures", "int"),
             ("success_threshold", "Clear after N successes", "int"),
+            ("dns_controls", "Independent DNS controls (comma separated)", "list"),
+            ("service_checks", "Optional services (comma separated)", "list"),
             ("domains", "Domains checked for DNS (comma separated)", "list"),
             ("log_lookback", "Log lookback window", "str"),
             ("sensitive_strings", "Redact from escalations (comma separated)", "list"),
@@ -295,6 +299,7 @@ NEEDS_RESTART = {
     "poll_interval_seconds",
     "failure_threshold",
     "success_threshold",
+    "dns_controls",
     "domains",
     "log_lookback",
     "sensitive_strings",

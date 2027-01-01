@@ -36,6 +36,33 @@ def test_the_store_dashboard_has_a_tooltip_on_every_control():
     assert_all_tipped(window.window)
 
 
+def test_history_search_and_clear_have_help_after_resize_and_refresh_the_period():
+    seen = []
+    window = DashboardWindow(on_action=seen.append)
+    window.show_page("history")
+    pages = window.pages
+    clear = pages.buttons["history_clear"]
+    assert clear.accessibilityLabel() == "Clear search"
+    assert pages.query.accessibilityLabel() == "Search incidents"
+    for width in (560, 1260):
+        window.window.setContentSize_((width, 410))
+        assert_all_tipped(window.window)
+        for neighbor in (pages.query, pages.period, pages.buttons["history_refresh"]):
+            assert not AppKit.NSIntersectsRect(clear.frame(), neighbor.frame())
+    pages.period.setSelectedSegment_(2)
+    pages.query.setStringValue_("office")
+    assert pages.query.sendAction_to_(pages.query.action(), pages.query.target())
+    assert seen[-1] == "history_refresh"
+    assert window.history_filters() == ("office", "month")
+    window._target.invoke_(pages.buttons["history_preview"])
+    window.set_overview({"preview": "Current"})
+    assert pages.buttons["history_export"].isEnabled()
+    assert clear.sendAction_to_(clear.action(), clear.target())
+    assert seen[-1] == "history_refresh"
+    assert window.history_filters() == ("", "month")
+    assert not pages.buttons["history_export"].isEnabled()
+
+
 def test_every_dashboard_menu_item_has_its_own_tooltip():
     window = DashboardWindow(on_action=lambda a: None)
     for action_id, control in window.action_controls.items():

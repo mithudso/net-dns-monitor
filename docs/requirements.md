@@ -5,7 +5,9 @@
 1. **Monitor.**
    - Check TCP reachability to configured IP targets.
    - Check DNS resolution of configured domains and a control domain.
-   - Send an ICMP heartbeat.
+   - Show missed ICMP replies as a warning and request a confirmation poll.
+   - Require independent failed reference domains before declaring a DNS outage.
+   - Check selected services separately from the connection incident gate.
    - Track per-interface reachability.
 2. **Classify.** Label each tick healthy, network, dns or unclassified. A value that was not probed (`None`) produces unclassified, never a guess.
 3. **Declare incidents** only on the healthy-to-incident edge after the anti-flap threshold. One outage gives one report and one alert.
@@ -13,7 +15,9 @@
 5. **Fail over** to a backup network service, only after reading the service order back (direct build only).
 6. **Escalate** to Claude when the ladder cannot resolve an incident. This needs the user's API key, plus explicit in-app permission in the App Store build.
 7. **Report.** Write an IT-ready report and forensic episode on disk. Optionally alert Slack or email with redacted text.
-8. **Localize** the fault (this machine, local network, DNS, upstream) using peers on the same subnet.
+8. **Control recovery and sharing.** Start new installations in Observe
+   with discovery off. Restrict direct network actions to trusted profiles,
+   enforce attempt limits across restarts and qualify peer evidence by trust.
 9. **Report a fleet** through the optional headless role and separate signed-UDP
    receiver. Preserve per-machine enrollment, bounded retries, authenticated
    acknowledgements and explicit inferred recovery. See [Fleet](FLEET.md).
@@ -22,6 +26,11 @@
     drafts unless the user explicitly discards them. The App Store capability
     profile excludes the editor and user overrides. See
     [Remediation scripts](REMEDIATION_SCRIPTS.md).
+11. **Explain a stall.** Provide a five-minute recap, charts and before/after
+    measurements where available. Separate missed measurements from healthy
+    time. Show the observed outcomes of earlier warnings.
+12. **Share a summary.** Compare adjacent periods and display coverage.
+    Export the reviewed text or PDF locally. See [connection history](RELIABILITY.md).
 
 ## Non-functional
 
@@ -31,9 +40,9 @@
 - **Secrets.** Credentials come from the environment or the Keychain. They never appear in reports, logs, errors or notifications.
 - **Dependencies.**
   - Four runtime packages (`requirements.txt`), pinned exactly, with transitive versions frozen in `constraints.txt`.
-  - Python 3.13.
+  - Python 3.13 for app tests. Follow the separate [packaging guide](DIRECT_RELEASE.md) for bundle builds.
 - **Distribution.**
-  - The direct py2app bundle, supervised by a LaunchAgent.
+  - Direct Free and Premium disk images, or a supervised development build.
   - The Mac App Store build, sandboxed with no temporary exceptions (APP_STORE_SUBMISSION.md).
 
 ## Runtime dependencies

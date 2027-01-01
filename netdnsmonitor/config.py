@@ -21,7 +21,11 @@ from netdnsmonitor.classifier import Classification
 from netdnsmonitor.system_log import DEFAULT_NOISE_PATTERNS
 
 DEFAULT_CONFIG = {
-    "recovery_mode": "automatic",
+    "recovery_mode": "observe",
+    "profile_label": "",
+    "menu_sparkline": False,
+    "service_checks": [],
+    "dns_controls": ["www.apple.com", "www.microsoft.com"],
     "repair_budget": 4,
     "repair_cooldown_seconds": 300,
     "maintenance_window": "",
@@ -72,7 +76,7 @@ DEFAULT_CONFIG = {
     "resolution_max_workers": 10,
     # Fast liveness heartbeat, separate from the incident poll above. One ICMP
     # echo requests to ordered targets every few seconds; it drives the menu bar
-    # stats, the Dock tile, and the network-failed alert, and never the repair
+    # stats, the Dock tile, and a ping warning. It never triggers the repair
     # ladder or escalation. See ping.py for why this uses ICMP while prober.py
     # deliberately does not.
     # Pinged before ping_host; blank or null turns it off. A native IPv6 reply
@@ -85,32 +89,18 @@ DEFAULT_CONFIG = {
     # leave over. On an IPv6-only DNS64/NAT64 network (App Review's, Guideline
     # 2.5.5) the IPv6 literal may have no route and `/sbin/ping` has no IPv4 to
     # use, but a host NAME resolves to a synthesized NAT64 address that ping6 can
-    # reach. Without it the heartbeat reads that network as down and raises a
-    # "network failed" alert while every TCP and DNS probe works. Blank or null
-    # turns it off.
+    # reach. Without it, the heartbeat may miss replies while all TCP and DNS
+    # checks succeed. Blank or null turns it off.
     "ping_host_name": "dns.google",
     "ping_interval_seconds": 5,
     # Bounds the entire heartbeat across all targets, so keep it
     # comfortably under ping_interval_seconds.
     "ping_timeout_seconds": 2.0,
-    # Consecutive failed pings before the alert fires.
-    #
-    # 1 is the literal reading of "if it fails a ping, alert" and was the original
-    # default. It was changed to 2 on evidence from this machine: three episodes
-    # in ~22 minutes, of which one was a real 2m35s outage (corroborated by the
-    # anti-flap gate reporting external_reachable: False) and the rest cleared
-    # within a single 5-second tick -- i.e. lone dropped Wi-Fi packets, each one
-    # opening a forensic episode and bouncing the Dock.
-    #
-    # At 2, a single lost echo request is ignored and a real outage still alerts
-    # within 10 seconds. Set it back to 1 if you would rather see every dropped
-    # packet.
+    # Isolated Wi-Fi losses caused spurious warnings at a threshold of one.
+    # Repeated misses request an independent connectivity check.
     "ping_failure_threshold": 2,
-    # 0 means one alert per outage: the alert fires on the failure edge and then
-    # stays quiet until pings succeed again. Set it to e.g. 300 to be re-alerted
-    # every 5 minutes while the network stays down. The Dock bounce is a
-    # critical-priority request that keeps bouncing until the app is activated,
-    # so a long outage stays visible without any repeat.
+    # Zero suppresses further warnings until a reply re-arms the heartbeat.
+    # Set to 300 for reminders every five minutes while replies are missing.
     "ping_alert_repeat_seconds": 0,
     # How many recent pings the loss percentage in the menu bar averages over.
     # 12 at a 5-second cadence is the last minute.
@@ -145,7 +135,7 @@ DEFAULT_CONFIG = {
     # to anything on the same LAN. That is the point of the feature, but it is a
     # disclosure, so it has its own switch. Nothing received over this socket is
     # ever used as a path, a command, or an argument; see peer_net.py.
-    "peer_discovery_enabled": True,
+    "peer_discovery_enabled": False,
     "peer_port": 45737,
     # Re-announce and heartbeat every known peer on this cadence.
     "peer_announce_seconds": 300,
@@ -354,6 +344,7 @@ PATH_KEYS = (
 # refused rather than iterated a character at a time.
 LIST_KEYS = (
     "domains",
+    "dns_controls",
     "sensitive_strings",
     "log_view_noise_patterns",
     "email_recipients",
@@ -368,7 +359,9 @@ LIST_KEYS = (
 # failover_trigger_classifications is deliberately absent -- null there means
 # "use the default"; see normalize_config.
 EMPTY_WHEN_NULL = (
+    "service_checks",
     "domains",
+    "dns_controls",
     "sensitive_strings",
     "log_view_noise_patterns",
     "email_recipients",
@@ -608,7 +601,19 @@ def validate_config(config: dict) -> None:
     # `failover_trigger_classifications: network` becomes a set of letters that
     # no classification matches, so failover never triggers, and a bare
     # `email_recipients` address is mailed one character at a time.
-    if config.get("recovery_mode", "automatic") not in (
+    if "service_checks" in config and config["service_checks"] != []:
+        from netdnsmonitor.service_monitor import validate_checks
+
+        try:
+            validate_checks(config["service_checks"])
+        except ValueError as exc:
+            raise ConfigError("service_checks", f"service_checks: {exc}") from None
+    label = config.get("profile_label", "")
+    if not isinstance(label, str) or len(label) > 40 or not label.isprintable():
+        raise ConfigError(
+            "profile_label", "profile_label must contain at most 40 printable characters"
+        )
+    if config.get("recovery_mode", "observe") not in (
         "observe",
         "assist",
         "automatic",
@@ -763,11 +768,14 @@ def validate_config(config: dict) -> None:
                 key, f"config key '{key}' must be a port from 1 to 65535, got {config[key]!r}"
             )
 
-    if "domains" in config and isinstance(config["domains"], (list, tuple)):
-        for item in config["domains"]:
-            problem = domain_problem(item)
-            if problem is not None:
-                raise ConfigError("domains", f"config key 'domains': {problem}")
+    for key in ("domains", "dns_controls"):
+        if isinstance(config.get(key), (list, tuple)):
+            if key == "dns_controls" and len(config[key]) > 8:
+                raise ConfigError(key, "dns_controls accepts up to eight names")
+            for item in config[key]:
+                problem = domain_problem(item)
+                if problem is not None:
+                    raise ConfigError(key, f"config key '{key}': {problem}")
     if config.get("control_domain") is not None:
         problem = domain_problem(config["control_domain"])
         if problem is not None and config["control_domain"] != "":
@@ -778,7 +786,12 @@ def validate_config(config: dict) -> None:
     # UNCLASSIFIED, and the state machine counts that as a failing tick -- a
     # permanent incident, with its alert and escalation, on a healthy network.
     has_both = "domains" in config and "control_domain" in config
-    if has_both and not config["domains"] and not config["control_domain"]:
+    if (
+        has_both
+        and not config["domains"]
+        and not config["control_domain"]
+        and not config.get("dns_controls")
+    ):
         raise ConfigError(
             "control_domain",
             "config key 'control_domain' cannot be empty while 'domains' is "
@@ -842,6 +855,9 @@ def load_config(path: str, default_overrides: Optional[Mapping[str, object]] = N
                 f"pairs, got a top-level {type(user_config).__name__}"
             )
         config.update(user_config)
+        # A pre-upgrade DNS allowlist must not silently start contacting new sites.
+        if "dns_controls" not in user_config and {"control_domain", "domains"} & user_config.keys():
+            config["dns_controls"] = []
         # Preserve existing explicit failover opt-in when upgrading a pre-policy config.
         if "recovery_mode" not in user_config and user_config.get("failover_enabled") is True:
             config["recovery_mode"] = "resilient"

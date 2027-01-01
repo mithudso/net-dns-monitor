@@ -788,3 +788,33 @@ downloads or Mac App Store releases changed. Before promoting, test
 Finder installation, first launch, Free restrictions, Premium features
 and the upgrade from the previous distribution on a clean Mac. Recheck
 the storefront assets, privacy wording and download settings at promotion.
+
+## v43 - 2026-12-31 - Connection insights and reliability
+
+Delta: 1
+
+Implemented the eight recommendation groups for direct 1.2 (3).
+The desktop monitor requests independent confirmation after ping loss,
+distinguishes DNS failures from individual names, separates sleep from
+downtime and retains a five-minute recap. Added per-network recovery
+choices, durable repair limits, trusted discovery, optional service checks,
+native history controls, warning outcomes and reviewed provider PDFs.
+New installations start in Observe. The App Store version is independent.
+
+After integration the applicable deep optimizers ran. The bootstrap pass
+started at implementation commit `3a2773c`. It corrected the manual test
+notification and updated the guides, defaults and static source maps.
+See [the review](docs/repo-bootstrap-audit-2026-12-31.md) for evidence,
+uncertified paths and remaining limits. No semantic work or live repairs.
+
+The first macOS CI run found two system search buttons without help.
+Explicit search and clear controls now preserve tooltips across layouts.
+Final local checks passed 3,536 app tests, 70 DevSearch tests and 10
+storefront tests. The optional supervisor comparison lacked its reference
+package. Ruff, documentation, hidden AppKit and PDFKit checks passed.
+Both direct images and the sandboxed build with probe were local ad-hoc
+builds. The signed 1.1 artifacts and production services were unchanged.
+
+Deliver through the pull request checks and verify the merged tree.
+Before distribution, verify Finder installation and upgrade, roaming,
+VoiceOver, notifications and real network behavior on test hardware.
