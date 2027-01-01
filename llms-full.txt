@@ -1,14 +1,14 @@
 # net-dns-monitor — bounded guide to the source tree
-> Source: repository worktree · remote URL omitted @ 6e8864c dirty
+> Source: repository worktree · remote URL omitted @ 0b1e7a1 dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 338 enumerated / 0 deep-read / 338 shallow · partial: census only; no deep cards or executable inventory
+> Census: 350 enumerated / 0 deep-read / 350 shallow · partial: census only; no deep cards or executable inventory
 
 - Product/setup: README.md. [src: README.md#L1]
 - Agent constraints and verification: CLAUDE.md. [src: CLAUDE.md#L1]
 - Runtime architecture: docs/ARCHITECTURE.md. [src: docs/ARCHITECTURE.md#L1]
 - Component APIs: docs/COMPONENTS.md. [src: docs/COMPONENTS.md#L1]
 - External effects: docs/external-calls.md; its numeric anchors are dated. [src: docs/external-calls.md#L1]
-- Monitoring, recovery modes and private export. [src: docs/RELIABILITY.md#L1]
+- Stall recap, service checks, network trust, history and PDF export. [src: docs/RELIABILITY.md#L1]
 - Direct downloads, signatures and update verification. [src: docs/DIRECT_RELEASE.md#L1]
 - Fleet enrollment, heartbeat status and recovery. [src: docs/FLEET.md#L1]
 - DevSearch workspace pilot and separate checkout index. [src: docs/MCP.md#L1]
@@ -32,6 +32,24 @@
 - The per-user launchd supervisor; generates LaunchAgent com.mitchhudson.net-dns-monitor with KeepAlive on a flag file and logs to ~/Library/Logs/net-dns-monitor.launchd.log. [src: scripts/net-dns-monitor-service]
 - Development launcher: checks the environment, rebuilds the bundle when stale, refuses a second copy, launches with open -n. [src: scripts/start.sh]
 - py2app spec for Net-DNS-Monitor.app; NETDNS_BUILD=appstore switches to the store identity and LSEnvironment. [src: setup.py]
+
+**Diagnostic journeys**
+
+- Coordinates the five-minute recap, sleep boundaries, service jobs and local chart snapshots. [src: netdnsmonitor/activity.py]
+- Renders the native activity calendar, time zoom, event markers and selectable measurement overlays. [src: netdnsmonitor/activity_chart.py]
+- Classify address and DNS evidence. A single failed DNS reference is insufficient for automatic repair. [src: netdnsmonitor/classifier.py]
+- Search episodes locally. Assemble the separate allowlisted report before preview and export. [src: netdnsmonitor/incident_history.py]
+- Paginates the reviewed fixed-vocabulary incident summary into a local PDF. Writes privately after review. [src: netdnsmonitor/isp_pdf.py]
+- Reads macOS dynamic network state. Applies trust, recovery choices and per-network measurements without sending a probe. [src: netdnsmonitor/network_profiles.py]
+- Keeps bounded local SQLite measurements, splits observed and unknown time and evaluates earlier warnings. [src: netdnsmonitor/observations.py]
+- Display native health cards, profile choices, first-run guidance and incident search with PDF export. [src: netdnsmonitor/overview.py]
+- Opt-in UDP announcements and peer probes with optional signed messages and a network eligibility check. [src: netdnsmonitor/peer_net.py]
+- Serializes private profile edits and persists rolling repair budgets across restarts. [src: netdnsmonitor/profile_state.py]
+- Check per-network consent, maintenance, cooldown and the rolling repair budget before attempting a change. [src: netdnsmonitor/recovery.py]
+- Deliver read-only recaps, trusted-connection choices, service results and reviewed reports on the main thread. [src: netdnsmonitor/reliability.py]
+- Formats recent observations, available before and after measurements and menu trends. No I/O. [src: netdnsmonitor/replay.py]
+- Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable. [src: netdnsmonitor/service_monitor.py]
+- Render one shared status for the menu bar, Dock, mini window and peers. Ping alone turns it amber. [src: netdnsmonitor/status.py]
 
 **Further reading**
 

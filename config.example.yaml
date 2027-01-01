@@ -13,6 +13,12 @@ internal_targets: []
 # reading another app's data, a separate opt-in, not a silent default).
 # Add the handful of sites you actually care about:
 domains: []
+dns_controls: ["www.apple.com", "www.microsoft.com"]
+service_checks: []
+peer_discovery_enabled: false
+recovery_mode: "observe"
+profile_label: ""
+menu_sparkline: false
   # - "example.com"
 
 # A name expected to always resolve, probed alongside the list above. It is the

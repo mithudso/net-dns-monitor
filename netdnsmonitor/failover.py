@@ -393,6 +393,7 @@ class NetworkFailover:
         # feature before trusting it to act unattended.
         if store is None or interface_prober is None:
             raise ValueError("NetworkFailover needs a store and an interface prober")
+        self.profile = None
         self.auto_enabled = auto_enabled
         self.preferred_service = preferred_service
         # One backup or several. The singular form stays accepted because it is
@@ -902,6 +903,14 @@ class NetworkFailover:
         if allow == FAILOVER:
             candidates = self.evaluate_candidates(services)
             winner = best_candidate(candidates)
+            if self.profile is not None:
+                if not self.profile.still_here():
+                    return "no switch: network trust changed during checks"
+                preferred_backup = self.profile.profile.get("backup")
+                winner = next(
+                    (c for c in candidates if c.name == preferred_backup and c.reachable is True),
+                    winner,
+                )
         # Tri-state, deliberately. "Every candidate was probed and none
         # answered" is a different fact from "no candidate could be probed at
         # all" -- the second is the unplugged-dongle case, and the policy
@@ -935,6 +944,8 @@ class NetworkFailover:
         if decision.action != allow:
             return f"no switch: {decision.reason}"
 
+        if self.profile is not None and not self.profile.still_here():
+            return "no switch: network trust changed during checks"
         self._wrote = True
         if decision.action == FAILOVER:
             outcome = self._do_failover(services, winner)

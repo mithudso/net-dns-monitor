@@ -31,11 +31,8 @@ advertised to peers all key off it, so those indicators can't drift out of
 sync with each other. The alert is not one of them: app.py calls alert.py on
 the ping monitor's own `alert` decision, not on this state.
 
-A failing ping forces the incident state even while the anti-flap gate is still
-healthy. The gate debounces a 30-second poll of TCP reachability and is
-deliberately slow to react; the whole point of the 5-second heartbeat is to
-react fast. The gate keeps owning what gets *repaired* and reported, this owns
-what gets *shown*.
+An unanswered ping turns the indicator amber. Only the independent
+connection gate can turn it red. ICMP filtering alone cannot confirm an outage.
 """
 
 import time
@@ -58,9 +55,9 @@ def status_state(
     consecutive_failures: int = 0,
     ping_down: bool = False,
 ) -> str:
-    if flap_state == "incident" or ping_down:
+    if flap_state == "incident":
         return "incident"
-    if consecutive_failures > 0:
+    if ping_down or consecutive_failures > 0:
         return "flaky"
     return "healthy"
 
@@ -140,7 +137,7 @@ def build_status_report(
     # Shown only off-healthy: on a good network these are all zero or stale, and
     # a status pane that pads itself with "0 consecutive failures" trains the
     # reader to skim past the lines that do matter.
-    if state == "incident":
+    if state == "incident" or ping_down:
         # Same rule as build_title: last_classification is set only on the
         # healthy->incident edge and never cleared, so a ping-only incident
         # printing it would name a subsystem from an unrelated incident.
@@ -187,6 +184,8 @@ def build_title(
         # label from an unrelated incident hours ago.
         reason = (last_classification or "unknown") if flap_state == "incident" else "ping"
         title = f"{prefix} {ICONS['incident']} Net/DNS: {reason} issue"
+    elif ping_down:
+        title = f"{prefix} {ICONS['flaky']} Net/DNS: ping issue"
     elif state == "flaky":
         title = f"{prefix} {ICONS['flaky']} Net/DNS: flaky"
     else:

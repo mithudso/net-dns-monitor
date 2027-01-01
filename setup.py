@@ -28,8 +28,8 @@ PLIST = {
     "CFBundleName": "Net-DNS-Monitor",
     "CFBundleDisplayName": "Net-DNS-Monitor",
     "CFBundleIdentifier": "com.net-dns-monitor.app",
-    "CFBundleShortVersionString": "1.0",
-    "CFBundleVersion": "1",
+    "CFBundleShortVersionString": "1.2",
+    "CFBundleVersion": "3",
     "LSUIElement": False,
     # macOS 15 and later gate traffic to local-network addresses behind a
     # per-app permission (Apple TN3179). The default configuration never

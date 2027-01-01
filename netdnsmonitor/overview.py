@@ -13,12 +13,30 @@ from functools import cache
 from typing import Any
 
 from netdnsmonitor import ui_style
+from netdnsmonitor.activity_chart import ActivityPanel
 
 PAGES = ("overview", "history", "diagnostics")
 PERIODS = ("day", "week", "month")
 SPACING = 14
 BAR_HEIGHT = 54
+RECOVERY = ("choose_observe", "choose_assist", "choose_automatic", "choose_resilient")
 OPTIONAL = {
+    "what_happened": (
+        "What just happened?",
+        "Review the last few minutes of readings on this Mac.",
+    ),
+    "profile_trust": ("Trust this network…", "Review trust and sharing for this network."),
+    "profile_private": (
+        "Keep private",
+        "Stop trusting this network for automatic actions and sharing.",
+    ),
+    "choose_observe": ("Observe", "Run checks without changing network settings."),
+    "choose_assist": ("Assist", "Ask before each proposed repair."),
+    "choose_automatic": ("Automatic", "Allow eligible repairs but keep network switching manual."),
+    "choose_resilient": (
+        "Resilient",
+        "Allow eligible repairs and configured automatic network switching.",
+    ),
     "approve_repair": (
         "Approve repair…",
         "Review the proposed change to system state before proceeding.",
@@ -148,7 +166,7 @@ class DashboardPages:
     def _button(self, parent, key: str, label: str, tip: str):
         button = self.a.NSButton.alloc().init()
         button.setTitle_(label)
-        ui_style.style_button(self.a, button, prominent=key in ("setup_check", "history_preview"))
+        ui_style.style_button(self.a, button, prominent=key in ("what_happened", "history_preview"))
         self.buttons[key] = self._wire(parent, button, key, label, tip)
         return button
 
@@ -168,7 +186,10 @@ class DashboardPages:
         weight = a.NSFontWeightSemibold if strong else a.NSFontWeightRegular
         field.setFont_(a.NSFont.systemFontOfSize_weight_(size, weight))
         if muted:
-            field.setTextColor_(a.NSColor.secondaryLabelColor())
+            # The secondary system ink can wash out against glass. Fade
+            # the view so the text color still follows appearance changes.
+            field.setTextColor_(a.NSColor.labelColor())
+            field.setAlphaValue_(0.8)
         parent.addSubview_(field)
         return field
 
@@ -183,23 +204,55 @@ class DashboardPages:
         parent.addSubview_(view.enclosingScrollView())
         return view
 
+    def _card(self):
+        a = self.a
+        box = a.NSBox.alloc().init()
+        box.setBoxType_(a.NSBoxCustom)
+        box.setBorderWidth_(0)
+        box.setCornerRadius_(13)
+        box.setFillColor_(a.NSColor.textBackgroundColor().colorWithAlphaComponent_(0.54))
+        self.overview.addSubview_(box)
+        return box
+
     def _build_summary(self, text_view):
         p = self.overview
         self.updated = self._label(p, "Live overview", 13, muted=True)
         self.headline = self._label(p, "Waiting for the first reading", 27, strong=True)
         self.confidence = self._label(p, "Confidence unavailable", 14, strong=True)
         self.confidence.setTextColor_(self.a.NSColor.systemIndigoColor())
-        self.why = self._label(p, "Evidence", 16, strong=True)
+        self.forecast = self._label(p, "", 14, strong=True)
+        self.recap = self._label(p, "", 15)
+        self.diagnosis_box = self._card()
+        self.next_box = self._card()
+        self._button(
+            p, "toggle_evidence", "Hide evidence", "Expand or collapse the diagnostic observations."
+        )
+        self._button(p, "toggle_advice", "Hide next step", "Expand or collapse the next step.")
+        self._button(
+            p,
+            "toggle_comparisons",
+            "Show changes",
+            "Compare readings before and after recorded actions.",
+        )
+        self.comparisons = self._label(p, "", 14)
+        self.comparisons.setHidden_(True)
+        self.buttons["toggle_comparisons"].setHidden_(True)
+        self.services = self._label(p, "", 14)
+        self.profile_status = self._label(p, "", 14, strong=True)
+        for v in (self.forecast, self.recap, self.services, self.profile_status):
+            v.setHidden_(True)
         self.evidence = self._label(p, "No probe results yet.")
-        self.next_title = self._label(p, "Next step", 16, strong=True)
         self.next_step = self._label(p, "Check setup or open Diagnostics for more detail.")
         self.map_title = self._label(p, "Network health", 17, strong=True)
-        self.nodes = []
+        self.auxiliary = self._label(p, "", 13, muted=True)
+        self.nodes: list[tuple] = []
         self._network([("This Mac", "Awaiting a reading")])
         self.setup_title = self._label(p, "Setup", 17, strong=True)
         self.setup = self._label(
             p, "Check permissions and review any steps that need your attention."
         )
+        self.mode_title = self._label(p, "Recovery on this network", 14, strong=True)
+        self.mode_title.setHidden_(True)
         self._button(
             p, "setup_check", "Check setup", "Check permissions and show any remaining setup steps."
         )
@@ -216,29 +269,46 @@ class DashboardPages:
         self.actions: set[str] = set()
 
     def _network(self, pairs):
+        # Nearby Macs and the standby service provide context. They are not
+        # hops in the monitored path, so do not connect them to its arrows.
+        extras = {"LAN peers", "Backup"}
+        other = [f"{name} · {reading or 'No reading'}" for name, reading in pairs if name in extras]
+        self.auxiliary.setStringValue_("     |     ".join(other))
+        self.auxiliary.setHidden_(not other)
+        pairs = [(name, reading) for name, reading in pairs if name not in extras]
+        if not pairs:
+            pairs = [("This Mac", "No reading")]
         if len(pairs) != len(self.nodes):
             for node in self.nodes:
                 for view in node:
                     view.removeFromSuperview()
-            self.nodes = []
-            a = self.a
-            for _ in pairs:
-                box = a.NSBox.alloc().init()
-                box.setBoxType_(a.NSBoxCustom)
-                box.setBorderWidth_(0)
-                box.setCornerRadius_(12)
-                box.setFillColor_(a.NSColor.textBackgroundColor().colorWithAlphaComponent_(0.52))
-                self.overview.addSubview_(box)
-                self.nodes.append(
-                    (
-                        box,
-                        self._label(self.overview, "", 13, muted=True),
-                        self._label(self.overview, "", 16, strong=True),
-                    )
+            self.nodes = [
+                (
+                    self._card(),
+                    self._label(self.overview, "", 13, muted=True),
+                    self._label(self.overview, "", 15, strong=True),
+                    self._label(self.overview, "→", 15, strong=True),
                 )
-        for (_, caption, status), (name, reading) in zip(self.nodes, pairs, strict=True):
+                for _ in pairs
+            ]
+        for (box, caption, status, arrow), (name, reading) in zip(self.nodes, pairs, strict=True):
             caption.setStringValue_(str(name))
-            status.setStringValue_(str(reading) if reading is not None else "Not measured")
+            text = str(reading) if reading is not None else "Not measured"
+            status.setStringValue_(text)
+            color = self.a.NSColor
+            tint = {
+                "Passed": color.systemGreenColor,
+                "Failed": color.systemRedColor,
+                "Ping failed": color.systemOrangeColor,
+                "Ping answered": color.systemGreenColor,
+            }.get(text)
+            box.setFillColor_(
+                tint().colorWithAlphaComponent_(0.13)
+                if tint
+                else color.textBackgroundColor().colorWithAlphaComponent_(0.54)
+            )
+            arrow.setTextColor_(color.secondaryLabelColor())
+            arrow.setAccessibilityElement_(False)
 
     def _fleet_visible(self, visible: bool):
         self.fleet_title.setHidden_(not visible)
@@ -246,7 +316,9 @@ class DashboardPages:
 
     def _build_history(self, text_view):
         p = self.timeline
-        self.history_title = self._label(p, "Incident history", 24, strong=True)
+        self.history_title = self._label(p, "Connection history", 24, strong=True)
+        self.activity = ActivityPanel(self, _place, _paragraph)
+        self.incident_title = self._label(p, "Incidents and reports", 17, strong=True)
         self.period = self._segments(
             p, "history_period", "History period", ("Day", "Week", "Month"), 1
         )
@@ -274,6 +346,9 @@ class DashboardPages:
         self._button(
             p, "history_export", "Export…", "Export the redacted text you reviewed."
         ).setEnabled_(False)
+        pdf = self._button(p, "export_pdf", "Save PDF…", "Save the reviewed summary as a PDF.")
+        pdf.setHidden_(True)
+        pdf.setEnabled_(False)
         self.pending_preview = None
         self.reviewed = None
 
@@ -283,6 +358,7 @@ class DashboardPages:
     def filters_changed(self) -> None:
         self.pending_preview = self.reviewed = None
         self.buttons["history_export"].setEnabled_(False)
+        self.buttons["export_pdf"].setEnabled_(False)
         _replace(self.preview, PREVIEW_HINT)
         self.history_status.setStringValue_(
             "Filters changed. Press Return or Refresh to update results."
@@ -297,8 +373,30 @@ class DashboardPages:
             self.host.window().makeFirstResponder_(self.query)
             self.target.invoke_(self.buttons["history_refresh"])
 
+    def select_overview(self) -> None:
+        self.show_page("overview")
+        self.overview.scrollPoint_((0, 0))
+
     def action(self, identifier: str) -> str | None:
         """Return the app action, or handle presentation-only updates here."""
+        if identifier.startswith("activity_"):
+            self.activity.action(identifier)
+            return None
+        if identifier in ("toggle_evidence", "toggle_advice", "toggle_comparisons"):
+            button = self.buttons[identifier]
+            if button.isHidden():
+                return None
+            view, what = {
+                "toggle_evidence": (self.evidence, "evidence"),
+                "toggle_advice": (self.next_step, "next step"),
+                "toggle_comparisons": (self.comparisons, "changes"),
+            }[identifier]
+            view.setHidden_(not view.isHidden())
+            title = ("Show " if view.isHidden() else "Hide ") + what
+            button.setTitle_(title)
+            button.setAccessibilityLabel_(title)
+            self.layout()
+            return None
         if identifier == "navigation":
             self.show_page(PAGES[self.navigation.selectedSegment()])
             return None
@@ -311,7 +409,10 @@ class DashboardPages:
             self.pending_preview = self.history_filters()
             _replace(self.preview, "Preparing the redacted preview…")
             self.history_status.setStringValue_("Preparing preview…")
-        if identifier == "history_export" and self.reviewed != self.history_filters():
+        if (
+            identifier in ("history_export", "export_pdf")
+            and self.reviewed != self.history_filters()
+        ):
             self.filters_changed()
             return None
         if identifier in self.buttons and self.buttons[identifier].isHidden():
@@ -330,6 +431,21 @@ class DashboardPages:
         for key in ("headline", "updated", "evidence", "next_step", "setup", "history_status"):
             if key in data:
                 getattr(self, key).setStringValue_(str(data[key] or ""))
+        if "samples" in data:
+            self.activity.update(data["samples"] or [], data.get("sample_revision"))
+        for key in ("forecast", "profile_status", "services", "recap", "comparisons"):
+            if key in data:
+                view = getattr(self, key)
+                text = str(data[key] or "")
+                view.setStringValue_(text)
+                if key == "comparisons":
+                    self.buttons["toggle_comparisons"].setHidden_(not text)
+                    if not text:
+                        view.setHidden_(True)
+                        self.buttons["toggle_comparisons"].setTitle_("Show changes")
+                        self.buttons["toggle_comparisons"].setAccessibilityLabel_("Show changes")
+                else:
+                    view.setHidden_(not text)
         if "confidence" in data:
             self.confidence.setStringValue_(f"Confidence · {data['confidence'] or 'Unknown'}")
         if "first_run" in data:
@@ -337,6 +453,8 @@ class DashboardPages:
             self.setup_title.setStringValue_("Get started" if self.first_run else "Setup")
         if "actions" in data:
             self.actions = set(data["actions"] or ())
+        self.buttons["export_pdf"].setHidden_("export_pdf" not in self.actions)
+        self.mode_title.setHidden_(self.actions.isdisjoint(RECOVERY))
         for name in OPTIONAL:
             self.buttons[name].setHidden_(
                 name not in self.actions or (name == "setup_done" and not self.first_run)
@@ -355,6 +473,7 @@ class DashboardPages:
             self.reviewed = current if text else None
             self.pending_preview = None
             self.buttons["history_export"].setEnabled_(bool(text))
+            self.buttons["export_pdf"].setEnabled_(bool(text))
             _replace(self.preview, str(text or PREVIEW_HINT))
         self.layout()
 
@@ -432,41 +551,69 @@ class DashboardPages:
 
     def _layout_network(self, y, width):
         y = _paragraph(self.map_title, 0, y, width) + 9
-        cols = min(len(self.nodes), max(1, int(width / 174)))
-        w = math.floor((width - SPACING * (cols - 1)) / cols)
+        gap = 22
+        cols = min(len(self.nodes), max(1, int(width / 146)))
+        w = math.floor((width - gap * (cols - 1)) / cols)
         for start in range(0, len(self.nodes), cols):
             bottom = y
             row = self.nodes[start : start + cols]
-            for i, (_, caption, status) in enumerate(row):
-                x = i * (w + SPACING) + 12
-                line = _paragraph(caption, x, y + 10, w - 24)
-                bottom = max(bottom, _paragraph(status, x, line + 3, w - 24))
-            for i, (box, _, _) in enumerate(row):
-                _place(box, i * (w + SPACING), y, w, bottom - y + 10)
+            for i, (_, caption, status, _) in enumerate(row):
+                x = i * (w + gap) + 10
+                line = _paragraph(caption, x, y + 10, w - 20)
+                bottom = max(bottom, _paragraph(status, x, line + 3, w - 20))
+            for i, (box, _, _, arrow) in enumerate(row):
+                _place(box, i * (w + gap), y, w, bottom - y + 10)
+                arrow.setHidden_(i == len(row) - 1)
+                if not arrow.isHidden():
+                    _place(arrow, i * (w + gap) + w + 2, (y + bottom) / 2 - 5, gap - 2, 22)
             y = bottom + 10 + SPACING
+        for field in (self.auxiliary, self.services):
+            if not field.isHidden():
+                y = _paragraph(field, 0, y, width) + 8
         return y
 
     def _layout_setup(self, y, width):
         y = _paragraph(self.setup_title, 0, y, width)
+        if not self.profile_status.isHidden():
+            y = _paragraph(self.profile_status, 0, y + 4, width)
         y = _paragraph(self.setup, 0, y + 4, width)
-        return self._row(("setup_check", "setup_done", "check_updates"), y + 9, width)
+        y = self._row(("setup_check", "profile_trust", "profile_private"), y + 9, width)
+        if not self.mode_title.isHidden():
+            y = _paragraph(self.mode_title, 0, y + 4, width)
+            y = self._row(RECOVERY, y + 6, width)
+        return self._row(("setup_done", "check_updates"), y, width)
 
     def _layout_summary(self, width):
         y = _paragraph(self.updated, 0, 0, width)
         y = _paragraph(self.headline, 0, y + 3, width)
-        y = _paragraph(self.confidence, 0, y + 5, width) + 18
-        split = width >= 820
-        col = math.floor((width - SPACING) / 2) if split else width
-        left = _paragraph(self.why, 0, y, col)
-        left = _paragraph(self.evidence, 0, left + 5, col)
-        x = col + SPACING if split else 0
-        right = _paragraph(self.next_title, x, y if split else left + 12, col)
-        right = _paragraph(self.next_step, x, right + 5, col)
+        y = _paragraph(self.confidence, 0, y + 5, width) + 8
+        if not self.forecast.isHidden():
+            y = _paragraph(self.forecast, 0, y, width) + 8
         y = self._row(
-            ("approve_repair", "rollback", "insights", "performance_check"),
-            max(left, right) + 12,
+            ("what_happened", "approve_repair", "rollback", "insights", "performance_check"),
+            y,
             width,
         )
+        if not self.recap.isHidden():
+            y = _paragraph(self.recap, 0, y, width) + 12
+        split = width >= 820
+        col = math.floor((width - SPACING) / 2) if split else width
+        x = col + SPACING if split else 0
+
+        def section(key, field, origin, top):
+            bottom = _place(self.buttons[key], origin + 10, top + 8, 155, 30)
+            if not field.isHidden():
+                bottom = _paragraph(field, origin + 12, bottom + 6, col - 24)
+            return bottom + 12
+
+        left = section("toggle_evidence", self.evidence, 0, y)
+        top = y if split else left + 10
+        right = section("toggle_advice", self.next_step, x, top)
+        _place(self.diagnosis_box, 0, y, col, (max(left, right) if split else left) - y)
+        _place(self.next_box, x, top, col, (max(left, right) if split else right) - top)
+        y = self._row(("toggle_comparisons",), max(left, right) + 10, width)
+        if not self.comparisons.isHidden():
+            y = _paragraph(self.comparisons, 0, y, width) + 8
         if self.first_run:
             y = self._layout_setup(y + 6, width)
         y = self._layout_network(y + 6, width)
@@ -481,19 +628,26 @@ class DashboardPages:
 
     def _layout_history(self, width, height):
         _place(self.history_title, 0, 0, width, 36)
-        _place(self.query, 0, 46, width - 365, 30)
-        _place(self.period, width - 355, 45, 240, 32)
-        _place(self.buttons["history_refresh"], width - 105, 45, 105, 32)
-        y = _paragraph(self.history_status, 0, 85, width) + 10
+        y = self.activity.layout(42, width)
+        y = _paragraph(self.incident_title, 0, y, width) + 6
+        _place(self.query, 0, y + 1, width - 365, 30)
+        # AppKit can create the search field's accessory buttons lazily on resize.
+        self.query.layoutSubtreeIfNeeded()
+        for accessory in self.query.subviews():
+            if isinstance(accessory, self.a.NSButton) and not accessory.toolTip():
+                ui_style.tip(accessory, "Search the incident history or clear the current filter.")
+        _place(self.period, width - 355, y, 240, 32)
+        _place(self.buttons["history_refresh"], width - 105, y, 105, 32)
+        y = _paragraph(self.history_status, 0, y + 40, width) + 10
         split = width >= 900
         w = math.floor((width - SPACING) / 2) if split else width
         pane = max(230, height - y - 18) if split else max(180, (height - y - 80) // 2)
         bottom = _place(self.history.enclosingScrollView(), 0, y, w, pane)
         x = w + SPACING if split else 0
         y = y if split else bottom + SPACING
-        _place(self.preview_title, x, y, w - 214, 32)
-        _place(self.buttons["history_preview"], x + w - 210, y, 100, 32)
-        _place(self.buttons["history_export"], x + w - 100, y, 100, 32)
+        _place(self.preview_title, x, y, w, 25)
+        for i, name in enumerate(("history_preview", "history_export", "export_pdf")):
+            _place(self.buttons[name], x + 120 * i, y + 28, 116, 32)
         return _place(
-            self.preview.enclosingScrollView(), x, y + 42, w, pane - 42 if split else pane
+            self.preview.enclosingScrollView(), x, y + 68, w, pane - 68 if split else pane
         )

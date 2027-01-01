@@ -2,9 +2,10 @@
 
 ## First walk through the dashboard
 
-1. Open **Overview** and look at **Last check**. If you want to observe an
-   unfamiliar network before allowing repairs, choose `observe` in
-   **Settings…** and restart the app. The Free edition is read-only.
+1. New installations start in **Observe** with nearby sharing off. Open
+   **Overview** and wait for the first complete reading. Free remains
+   read-only. If the Mac cannot identify a connection, desktop monitoring
+   continues with automatic changes and nearby sharing paused.
 2. Select **Check setup** to check your configured targets without triggering
    repairs or alerts. The app reports these results separately from regular
    monitoring. Review permissions in **Diagnostics**. Missing access can
@@ -32,15 +33,17 @@
 
 The default incident checks run every 30 seconds. Two consecutive failures
 open an incident and two consecutive successes clear the incident gate.
-The five-second ping heartbeat also tracks interruptions. A DNS incident
+The five-second ping heartbeat shows amber on repeated misses and requests a
+confirmation poll. Only a confirmed connectivity incident turns the status red. A DNS incident
 can stay open while ping succeeds. A blank monitoring result supplies no
 failure evidence. **Measured** describes a check result. Cause confidence
 summarizes supporting evidence and carries no numerical probability.
 
 ### Compare nearby Macs
 
-Desktop peer discovery broadcasts this Mac’s hostname and health. It starts
-on for direct downloads and off for the Mac App Store edition. Allow Local
+Peer discovery broadcasts this Mac’s hostname and health. It starts off.
+For direct builds, trust the current network and enable discovery in Settings.
+Changes to its DNS or gateway suspend this permission pending review. Allow Local
 Network access if you want to compare Macs. The map counts peers heard
 within the displayed interval. A silent peer could be asleep, disconnected
 or blocked by policy. The map summarizes the configured checks without scanning the LAN.
@@ -107,17 +110,16 @@ These modes apply to direct builds that support network repairs.
 |---|---|
 | `observe` | The monitor runs checks and skips repair steps. |
 | `assist` | Review **Approve repair…** in Overview. **Run once** covers one proposed step. The app rechecks the diagnosis before applying it. |
-| `automatic` | The default permits eligible repair steps and leaves network switching manual. |
+| `automatic` | Permits eligible repair steps and leaves switching manual on a trusted profile. |
 | `resilient` | Also allows automatic switching and return when failover is configured, available and its checks pass. |
 
 Existing settings with failover enabled and no explicit recovery mode use
 `resilient`. The App Store edition cannot change network service order or
 run privileged repairs. No mode automatically toggles a network service.
 
-The default `repair_budget` allows four ladder repair attempts per running
-monitor in a rolling hour, including approved, partial and failed attempts.
+The default `repair_budget` allows four ladder repair attempts on a direct installation in a rolling hour, including approved, partial and failed attempts.
 Zero blocks these attempts. The default `repair_cooldown_seconds` holds
-the same step for five minutes. Restarting clears the session limits.
+the same step for five minutes. Direct builds retain attempt limits across restarts.
 Set `maintenance_window` to a local time interval such as `23:00-06:00`
 to pause ladder repairs and automatic return during maintenance. Leave it
 blank for normal operation. Explicit manual controls are separate.
@@ -133,9 +135,8 @@ with `recovery_notifications`.
 Select **Day**, **Week** or **Month** for the last 24 hours, 7 days or
 30 days. Enter search terms and press Return or **Refresh**. Review the
 readings before detection, steps, rechecks, peer observations and recovery
-when present. A possible report matched by time is only a lead. Recorded
-downtime counts overlapping intervals once inside the selected period.
-Gaps in monitoring and expired records prevent an uptime guarantee.
+when present. A possible report matched by time is only a lead. Episode spans combine overlaps and omit ping-only events. Spans can include
+unobserved time. Use the separate coverage calculation for measured downtime.
 
 Choose **Preview** to inspect a summary for IT or your provider. The local
 timeline may contain private names and logs. The preview includes times,
@@ -149,3 +150,69 @@ Its built-in summary works without an AI service. On direct builds an
 optional local model can suggest explanations from aggregate data.
 Treat generated explanations as hypotheses. An incident ending after a
 repair cannot prove which action restored service.
+
+
+## What just happened?
+
+Use the menu or Overview within five minutes of a stall. The recap uses
+recent heartbeats, completed address and DNS checks, available Wi-Fi
+measurements, peer evidence and selected services. It leaves diagnosis
+and repair to the regular monitor. A short problem can fall between checks.
+Select a calendar day in History and zoom to an hour or ten minutes.
+Recent observations retain detail. Older periods show representative
+readings from 15-minute buckets. Gaps have no interpolated measurements.
+Enable the optional menu sparklines for eight latency and loss samples.
+Full height represents 200 ms or more and 100% loss respectively.
+
+Fresh DNS configurations add independent Apple and Microsoft references.
+A single blocked name can leave other sites usable. The monitor distinguishes
+name, timing and incomplete-check failures. A resolver incident requires
+at least two distinct failing references and no successful lookup.
+Existing explicit domain choices are preserved. Add a second reference if
+a single failed name currently produces an inconclusive diagnosis.
+
+## Trusted connections and applications
+
+On a direct build, review the network label and backup choice in Settings,
+then choose whether to trust the identified connection in Overview.
+Labels can distinguish home, work, hotel and hotspot connections.
+Review the trust dialog before enabling peer announcements, service checks
+or repairs. Automatic actions depend on the current identity, gateway and
+DNS settings. A tunnel can obscure the underlying link. The monitor
+declines to assign a trusted profile if the association is ambiguous.
+Network identity is a local hint. Leave unfamiliar networks private.
+A local profile remembers signed peer sightings, preferred backup,
+healthy readings, reliability counts and the selected recovery mode.
+In Assist, review the expected impact before approving one step.
+History lists actions and rechecks. The comparison uses up to four
+readings on each side of a repair within five minutes on the same network.
+
+Choose up to twelve optional service checks. Available presets are
+`zoom`, `teams`, `microsoft365`, `chatgpt` and `claude`. A custom check
+can use an HTTPS origin such as https://example.com
+or a server such as `tcp://nas.local:443`. A `vpn://intranet.example:443`
+check requires positive evidence of a connected VPN. Compare public
+and VPN results when diagnosing split DNS. The App Store build has no
+local VPN inspection. Only configure destinations you intend to contact.
+HTTPS checks request headers, omit credentials and never follow redirects.
+The view distinguishes reachability, handshake timing and HTTP response.
+Connection jitter and failed checks cannot measure audio or video quality
+inside an active call. Service failures never initiate a repair.
+
+## Trend warnings and reports
+
+With performance monitoring enabled, four progressively worse checks
+on the same identified link can warn about loss, latency or DNS time.
+The displayed fraction counts earlier, distinct warnings followed by
+a confirmed interruption within ten minutes. Incomplete follow-up without
+an observed interruption is excluded. A small historical sample has
+limited predictive value. Warnings make no configuration changes.
+
+Choose **Preview** and review the text before **Save PDF**. The report
+compares the selected day, week or month with the preceding equal period.
+Peak hours are 18:00–23:00 in the Mac’s local time. Connection statistics
+cover all recorded checks, independent of incident search terms. Coverage
+requires adjacent measurements on the same path within 1.6 polling
+intervals. Sleep, monitoring gaps and unfinished intervals contribute no
+measured downtime. A router that responds during an interruption does
+not establish an ISP fault. Both text and PDF export stay on this Mac.

@@ -226,12 +226,12 @@ fingerprint. Local route, tunnel and radio context depends on the edition and
 what macOS exposes. Active probes need a second opt-in and share a deadline.
 Missing readings stay unknown. Performance warnings do not declare outages.
 
-**Heartbeat and alert.** `ping.py` runs one ICMP ping. `ping_monitor.py` decides
-from the ping stream whether the network is down and whether an alert fires now;
-it does no I/O. `net_stats.py` reads throughput from the kernel's per-interface
-byte counters. `alert.py` bounces the Dock tile and posts the "network failed"
-notification. This path is separate from the incident core: it runs on
-`ping_interval_seconds` and does not pass through the anti-flap gate.
+**Heartbeat and alert.** `app.ping_heartbeat` tries the configured ICMP
+targets in order under one deadline. `ping_monitor.py` tracks misses and
+decides when to warn. `net_stats.py` reads interface byte counters. On
+repeated misses, `alert.py` posts **Ping unavailable** without bouncing
+the Dock icon. The app requests a connectivity poll. Only the independent
+incident gate can confirm an outage. A ping warning alone appears in amber.
 
 **The console.** `console.py` holds the decisions of an arbitrary-shell console:
 built-ins, `cd`, and a runner guarded by a timeout, a process-group kill, a
@@ -286,7 +286,8 @@ The first batch therefore runs even with an empty resolution log.
 and prunes dead ones. `system_log.py` and `query_log.py` read macOS logs.
 `privileges.py` manages the sudoers grant and the admin dialog.
 
-**LAN peers.** Optional discovery uses signed `ndm-peer/2` messages when a
+**LAN peers.** Discovery starts disabled. Direct builds also check trust
+and the current subnet before sharing. Discovery uses signed `ndm-peer/2` messages when a
 shared key is present. The listener checks HMAC-SHA256, a 30-second clock
 window and a bounded nonce cache. With `peer_require_auth` enabled, a missing
 key prevents startup of discovery. Unsigned legacy peers carry low confidence.

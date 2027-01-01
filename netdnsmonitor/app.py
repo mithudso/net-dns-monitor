@@ -95,6 +95,7 @@ from netdnsmonitor.localize import localize
 from netdnsmonitor.log_watcher import NO_EVIDENCE_PREFIX, make_log_watcher
 from netdnsmonitor.mini_window import MiniWindow, mini_text
 from netdnsmonitor.net_stats import ThroughputMeter, read_interface_counters
+from netdnsmonitor.network_profiles import NetworkProfiles, ProfileExecutor
 from netdnsmonitor.notifications import (
     format_notification,
     make_email_notifier,
@@ -416,7 +417,7 @@ def anchor_domains(config: dict) -> list[str]:
     control = config.get("control_domain")
     if control and control not in anchors:
         anchors.append(control)
-    return anchors
+    return list(dict.fromkeys([*anchors, *config.get("dns_controls", [])]))
 
 
 def build_domains_source(
@@ -540,6 +541,7 @@ def build_state_machine(
     consent: Optional[ai_consent.ConsentStore] = None,
     spawn=None,
     remediation_store: Optional[ScriptStore] = None,
+    profiles: Optional[NetworkProfiles] = None,
 ) -> StateMachine:
     """`failover` is passed in by the app so the ladder step and the tick-path
     failback share one instance and therefore one set of counters. It is
@@ -572,6 +574,7 @@ def build_state_machine(
         external_targets=external_targets,
         internal_targets=internal_targets,
         domains=domains_source,
+        anchors=anchor_domains(config),
         timeout=float(config.get("probe_timeout_seconds", 2.0)),
     )
 
@@ -625,23 +628,35 @@ def build_state_machine(
             )
 
     policy = RecoveryPolicy(config)
-    # A local script can redefine a diagnostic. Use shipped checks in
-    # observe/assist so a "check" cannot invisibly perform a repair.
-    if policy.mode in ("observe", "assist"):
+    if profiles is not None and capabilities.network_order_write:
+        profiles.policy = policy
+        policy.profiles = profiles
+        policy.mode = "observe"
+        if failover is not None:
+            failover.profile = profiles
+    # A local script can redefine a diagnostic. Resolve eligibility again on
+    # every call, even for a ladder or editor opened on the previous network.
+    if not capabilities.remediation_editor or (
+        profiles is None and policy.mode in ("observe", "assist")
+    ):
         remediation_store = None
-    if capabilities.is_free:
-        # A supplied editable store can override a check with arbitrary code.
-        # The monitoring edition runs only the shipped read-only diagnostics.
-        remediation_store = None
-    repair_executor = make_repair_executor(
+    options = dict(
         failover_fn=failover_fn,
-        store=remediation_store,
         script_timeout=config.get("remediation_script_timeout_seconds", 60),
         repairs_unavailable=capabilities.unavailable("network repairs")
         if capabilities.is_free
         else None,
         **privilege_options,
     )
+    repair_executor = make_repair_executor(store=remediation_store, **options)
+    custom_steps = None
+    if remediation_store is not None and remediation_store.editable:
+        custom_steps = remediation_store.custom_steps
+        if profiles is not None:
+            repair_executor = ProfileExecutor(
+                profiles, make_repair_executor(**options), repair_executor, remediation_store
+            )
+            custom_steps = repair_executor.custom_steps
 
     escalator = build_escalator(
         capabilities,
@@ -662,11 +677,7 @@ def build_state_machine(
         ),
         # Only a store that can hold the user's files adds steps; the built-ins-only
         # store has nothing to add, so the ladder stays exactly ladder.py's.
-        custom_steps_fn=(
-            remediation_store.custom_steps
-            if remediation_store is not None and remediation_store.editable
-            else None
-        ),
+        custom_steps_fn=custom_steps,
     )
 
     if not capabilities.is_free and not capabilities.is_app_store:
@@ -960,6 +971,8 @@ class NetDnsMonitorApp(rumps.App):
         self.url_opener = url_opener
         self.privacy_policy_url_fn = privacy_policy_url_fn
         self.config = self._load_config(config_path)
+        self.profiles = NetworkProfiles(self.config, self.capabilities)
+        self._peer_profile = None
         # Setup tests only user-configured targets. Bypass learning, pruning,
         # the incident gate, notifications and the entire repair pipeline.
         self.setup_probe = make_prober(
@@ -977,6 +990,7 @@ class NetDnsMonitorApp(rumps.App):
             credential_store=self.credentials,
             consent=self.consent,
             remediation_store=self.remediation_store,
+            profiles=self.profiles,
         )
         self.notifier = build_notifier(self.config, env=self.credentials.as_env())
         self.last_notification_results = None
@@ -993,13 +1007,7 @@ class NetDnsMonitorApp(rumps.App):
         self.last_resolution_findings: list[dict] = []
         self._resolution_thread: Optional[threading.Thread] = None
 
-        self.ping_monitor = PingMonitor(
-            failure_threshold=self.config["ping_failure_threshold"],
-            loss_window=self.config["ping_loss_window"],
-            alert_repeat_seconds=self.config["ping_alert_repeat_seconds"],
-        )
-        self.throughput = ThroughputMeter()
-        self.ping_stats = dict(NO_PING_YET)
+        self.reset_heartbeat()
         self._ping_thread: Optional[threading.Thread] = None
         # A queue, not a shared attribute: the drain below folds in every result
         # in order, so a cycle the main thread happens to miss cannot swallow a
@@ -1210,6 +1218,10 @@ class NetDnsMonitorApp(rumps.App):
         except Exception:  # noqa: BLE001 - a missing menu must not stop the monitor
             traceback.print_exc()
         self._install_activation_observer()
+        try:
+            self.reliability.activity.power_events(self)
+        except Exception:  # noqa: BLE001 - gaps still remain unobserved without notifications
+            self.reliability.message = "Sleep events unavailable. Long gaps count as unknown."
         # Backfill the log pane here rather than waiting for the first poll: at a
         # 30-second cadence the pane would otherwise sit empty for half a minute
         # after launch, which is exactly when someone is looking at it.
@@ -1289,7 +1301,10 @@ class NetDnsMonitorApp(rumps.App):
         constructs this class, and doing it from a timer keeps launch itself free
         of any network work at all -- the requirement was that startup not block.
         """
-        if not self.config["peer_discovery_enabled"]:
+        if not self.profiles.can_share():
+            if self.peer_network is not None:
+                self.peer_network.stop()
+                self.peer_network = None
             return
         if self.peer_network is not None and not self.peer_network.alive():
             # The reader thread ended (its socket closed under it). Announcing
@@ -1339,8 +1354,10 @@ class NetDnsMonitorApp(rumps.App):
     def _start_peer_network(self) -> bool:
         if self.peer_error:
             return False
+        key = self.profiles.key
         network = PeerNetwork(
             registry=self.peer_registry,
+            permitted=lambda address: self.profiles.permits_peer(key, address),
             host=socket_module.gethostname(),
             bind_port=self.config["peer_port"],
             status_fn=self._peer_status,
@@ -1463,6 +1480,11 @@ class NetDnsMonitorApp(rumps.App):
             print(f"[monitor] poll failed ({self.last_tick_error})", file=sys.stderr)
             self._tick_failures += 1
             try:
+                from netdnsmonitor.observations import marker
+
+                self.reliability.activity.add(
+                    self, marker(time.time(), "unknown", "Check unavailable")
+                )
                 # The recovery path must not raise either, or the guard has
                 # merely moved the crash one frame out.
                 if self._tick_failures >= self.config["failure_threshold"]:
@@ -1481,6 +1503,10 @@ class NetDnsMonitorApp(rumps.App):
 
     def _collect_poll(self):
         machine = self.state_machine
+        previous = self.profiles.key
+        self.profiles.refresh()
+        if self.profiles.key != previous and isinstance(machine, StateMachine):
+            machine.interrupt_observations()
         if self._poll_thread is not None and isinstance(machine, StateMachine):
             machine.on_incident = lambda *data: self._poll_results.put(("incident", data))
         try:
@@ -1488,6 +1514,33 @@ class NetDnsMonitorApp(rumps.App):
         finally:
             if isinstance(machine, StateMachine):
                 machine.on_incident = None
+        probe = getattr(machine, "last_probe", {}) or {}
+        same_network = self._peer_profile == self.profiles.key
+        ping_age = time.time() - (self.ping_stats.get("at") or 0)
+        metrics = (
+            dict(self.ping_stats)
+            if same_network and 0 <= ping_age <= 3 * self.config["ping_interval_seconds"]
+            else {}
+        )
+        if (
+            same_network
+            and self.reliability.performance_at
+            and 0
+            <= time.time() - self.reliability.performance_at
+            <= max(60, 2 * self.config["poll_interval_seconds"])
+        ):
+            metrics.update(self.reliability.performance.get("metrics", {}))
+        readings = (probe.get("external_reachable"), probe.get("dns_ok"))
+        healthy = all(readings) if None not in readings else None
+        listener = self.peer_network
+        signed_peers = ()
+        if (
+            listener
+            and getattr(listener, "authenticated", False)
+            and self.profiles.key == self._peer_profile
+        ):
+            signed_peers = tuple(peer["id"] for peer in self.peer_registry.buckets()["current"])
+        self.profiles.observe(healthy, metrics, signed_peers)
         report_path = error = failback = None
         if report is not None:
             try:
@@ -1510,6 +1563,18 @@ class NetDnsMonitorApp(rumps.App):
         return report, report_path, error, failback, snapshot
 
     def _apply_poll(self, report, report_path, error, failback, snapshot):
+        # Never let a prior network's listener influence the current diagnosis.
+        if self._peer_profile != self.profiles.key:
+            if self.peer_network is not None:
+                self.peer_network.stop()
+                self.peer_network = None
+            self._peer_profile = self.profiles.key
+            self.peer_registry = PeerRegistry(
+                self_id=self.instance_id,
+                current_seconds=self.config["peer_current_seconds"],
+                recent_seconds=self.config["peer_recent_seconds"],
+            )
+            self.fault_verdict = self._localize_due_at = None
         if error:
             self.last_tick_error = error
         if report is not None:
@@ -1530,6 +1595,9 @@ class NetDnsMonitorApp(rumps.App):
             )
             self._send_notification(text)
             self._record_incident_forensics(report)
+            from netdnsmonitor.activity import repair_event
+
+            self.reliability.activity.latest_action = repair_event(report)
         if failback is not None:
             self.forensic.note(
                 forensic_log.STEP, "manual", detail="Automatic failback", result=str(failback)
@@ -1716,10 +1784,22 @@ class NetDnsMonitorApp(rumps.App):
         )
         self._ping_thread.start()
 
+    def reset_heartbeat(self):
+        self.ping_monitor = PingMonitor(
+            failure_threshold=self.config["ping_failure_threshold"],
+            loss_window=self.config["ping_loss_window"],
+            alert_repeat_seconds=self.config["ping_alert_repeat_seconds"],
+        )
+        self.throughput = ThroughputMeter()
+        self.ping_stats = dict(NO_PING_YET)
+        self._ping_results = queue.Queue()
+
     def _run_ping(self):
+        # A pre-sleep attempt belongs to the old queue.
+        results = self._ping_results
         try:
             result, counters = self.ping_job()
-            self._ping_results.put((result, counters, time.monotonic()))
+            results.put((result, counters, time.monotonic()))
         except Exception as exc:  # noqa: BLE001 - must surface, not kill the thread
             # ping_once and read_interface_counters both swallow their own
             # failures, so reaching here means something unforeseen. The next
@@ -1765,6 +1845,9 @@ class NetDnsMonitorApp(rumps.App):
                 down=snapshot["down"],
             )
             if snapshot["alert"]:
+                # Confirm independently at the next UI drain. One busy poll
+                # already supplies that confirmation and must not be duplicated.
+                self._confirm_ping = self._poll_thread is None
                 alert.network_failed(host, error=snapshot["error"])
                 # Ask the peers while it is actually happening.
                 self._begin_localization()
@@ -1878,6 +1961,10 @@ class NetDnsMonitorApp(rumps.App):
             stats=stats,
             ping_down=ping_down,
         )
+        if self.config.get("menu_sparkline"):
+            from netdnsmonitor.replay import sparkline
+
+            self.title += sparkline(list(self.history.samples))
         self._refresh_dock_icon(
             status_state(flap_gate.state, flap_gate.consecutive_failures, ping_down),
             ping["rtt_ms"],
@@ -1897,7 +1984,7 @@ class NetDnsMonitorApp(rumps.App):
         because pongs arrive asynchronously on the listener thread -- see
         _finish_localization_if_due.
         """
-        if not self.config["peer_discovery_enabled"] or self.peer_network is None:
+        if not self.profiles.can_share() or self.peer_network is None:
             return
         if not self.peer_network.alive():
             # No listener to hear the pongs, so a verdict computed later would
@@ -2446,6 +2533,10 @@ class NetDnsMonitorApp(rumps.App):
         """
         self._drain_polls()
         self.reliability.drain(self)
+        if getattr(self, "_confirm_ping", False):
+            self._confirm_ping = False
+            if self.ping_stats["down"] and self.reliability.activity.awake:
+                self.schedule_poll()
         self._drain_action_results()
         self._drain_log_results()
         self._drain_privilege_results()
@@ -2575,7 +2666,10 @@ class NetDnsMonitorApp(rumps.App):
             router = key.startswith("router_") or key in ROUTER_SETTING_KEYS
             if (
                 (router and not caps.router)
-                or (key in {"automatic_updates", "local_ai_model"} and caps.is_app_store)
+                or (
+                    key in {"automatic_updates", "local_ai_model", "profile_label"}
+                    and caps.is_app_store
+                )
                 or (
                     key
                     in {
@@ -2741,9 +2835,7 @@ class NetDnsMonitorApp(rumps.App):
                 resolution_findings=self.last_resolution_findings,
                 episode_open=self.forensic.is_open,
                 episode_started_at=episode.get("started_at") if episode else None,
-                peers=self.peer_registry.buckets()
-                if self.config["peer_discovery_enabled"]
-                else None,
+                peers=self.peer_registry.buckets() if self.profiles.can_share() else None,
                 fault_verdict=self.fault_verdict,
                 dns_domains=anchor_domains(self.config),
                 log_entries=len(self.log_buffer.entries()),
@@ -3042,7 +3134,7 @@ class NetDnsMonitorApp(rumps.App):
         unreadable, and the shipped ladder still runs without them.
         """
         store = getattr(self, "remediation_store", None)
-        if store is None or not store.editable:
+        if store is None or not store.editable or not self.profiles.scripts_enabled():
             return []
         try:
             return store.custom_steps(classification_value)
@@ -3202,6 +3294,7 @@ class NetDnsMonitorApp(rumps.App):
             # The dashboard stays the first thing that can be clicked -- the status
             # item is easy to miss on a notched menu bar, which is why it leads.
             "Open dashboard",
+            rumps.MenuItem("What just happened?", callback=self.show_recap),
         ]
         if caps.remediation_editor:
             items.append(
@@ -3470,6 +3563,11 @@ class NetDnsMonitorApp(rumps.App):
             return outcome
         return f"ok: opened {url}"
 
+    def show_recap(self, _sender=None):
+        self.open_dashboard()
+        self.reliability.handle(self, "what_happened")
+        self.reliability.refresh(self, force=True)
+
     @rumps.clicked("Open dashboard")
     def open_dashboard_clicked(self, sender):
         self.open_dashboard(sender)
@@ -3635,6 +3733,8 @@ class NetDnsMonitorApp(rumps.App):
                 )
             ):
                 outcome = "Cancelled. Nothing changed."
+            elif policy and policy.profiles and not policy.profiles.still_here():
+                outcome = "skipped: network trust changed"
             else:
                 outcome = self.failover.switch_now(target)
         except Exception as exc:  # noqa: BLE001 - translate failures to a safe notification

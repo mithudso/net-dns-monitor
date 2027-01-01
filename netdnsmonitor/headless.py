@@ -113,6 +113,9 @@ class HeadlessMonitor:
         # Reusing it could close a fleet incident on stale evidence. Check
         # before reporting or failback, which can fail independently.
         gate = self.state_machine.flap_gate
+        profiles = getattr(getattr(self.state_machine, "policy", None), "profiles", None)
+        if profiles is not None:
+            profiles.refresh()
         before = gate.consecutive_successes
         try:
             report = self.state_machine.tick()
@@ -288,6 +291,7 @@ def run_headless(
             credential_store=credential_store,
             consent=None,
             remediation_store=remediation_store,
+            profiles=app_module.NetworkProfiles(config, capabilities),
         )
         notifier = app_module.build_notifier(config, env=credential_store.as_env())
     secret = fleet_key(credential_store)

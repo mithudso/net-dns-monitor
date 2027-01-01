@@ -1,7 +1,7 @@
 # net-dns-monitor — infrastructure retrieval map
-> Source: repository worktree · remote URL omitted @ 6e8864c dirty
+> Source: repository worktree · remote URL omitted @ 0b1e7a1 dirty
 <!-- Generated 2026-12-31 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 338 enumerated / 0 deep-read / 338 shallow · partial: census only; no deep cards or executable inventory
+> Census: 350 enumerated / 0 deep-read / 350 shallow · partial: census only; no deep cards or executable inventory
 
 - ".github/FUNDING.yml". [src: ".github/FUNDING.yml"#L1]
 - ".github/ISSUE_TEMPLATE/bug_report.md". [src: ".github/ISSUE_TEMPLATE/bug_report.md"#L1]

@@ -15,7 +15,8 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from netdnsmonitor import forensic_log
+from netdnsmonitor import forensic_log, isp_pdf, observations
+from netdnsmonitor.activity import Activity
 from netdnsmonitor.incident_history import summarize
 from netdnsmonitor.performance import PerformanceMonitor
 from netdnsmonitor.report_storage import _atomic_write
@@ -58,6 +59,8 @@ def _ping(app):
 def _summary(app, performance):
     machine = app.state_machine
     probe = getattr(machine, "last_probe", None) or {}
+    if app._last_poll_at is None:
+        probe = {}
     external, dns = probe.get("external_reachable"), probe.get("dns_ok")
     ping = _ping(app)
     evidence = f"Internet by address · {_reading(external)}   DNS · {_reading(dns)}"
@@ -105,6 +108,11 @@ def _summary(app, performance):
     ):
         confidence = "Cause confidence · " + verdict["confidence"]
         evidence += "\n" + verdict["summary"] + ". " + verdict["reason"]
+    if probe.get("dns_notice") and not stale and not error:
+        evidence += "\n" + probe["dns_notice"]
+        if external is True and dns is True:
+            headline = "Internet works · individual names need attention"
+            step = "Review the affected names below and compare on another device."
     stamp = (
         time.strftime("%X", time.localtime(app._last_poll_at))
         if app._last_poll_at is not None
@@ -123,7 +131,12 @@ def _summary(app, performance):
 
 def _network(app):
     probe = getattr(app.state_machine, "last_probe", None) or {}
-    if _stale(app) or app._tick_failures or getattr(app.state_machine, "monitor_error", None):
+    if (
+        app._last_poll_at is None
+        or _stale(app)
+        or app._tick_failures
+        or getattr(app.state_machine, "monitor_error", None)
+    ):
         probe = {}
     ping = _ping(app)
     peer = "Discovery off"
@@ -177,6 +190,7 @@ class ReliabilityController:
         directory = Path(app.config["history_path"]).expanduser().parent
         self.marker = directory / "setup-v1"
         self.first_run = not self.marker.is_file()
+        self.activity = Activity(directory)
         self.monitor = PerformanceMonitor(directory / "performance.json")
         self.performance = {}
         self.results = queue.Queue()
@@ -235,6 +249,8 @@ class ReliabilityController:
 
     def poll(self, app):
         cfg = app.config
+        probe = dict(getattr(app.state_machine, "last_probe", None) or {})
+        self.activity.poll(app, probe, _ping(app))
         if cfg["performance_enabled"]:
             self._sample(app)
         if cfg["fleet_server_enabled"] and app.capabilities.fleet_reporting:
@@ -264,20 +280,46 @@ class ReliabilityController:
         ):
             self._start("deferred", machine.retry_deferred)
 
-    def _history(self, app, filters):
+    def _history(self, app, filters, *, preview=False):
         directory = Path(app.forensic.episodes_dir)
         episode = deepcopy(app.forensic.episode)
         reports = Path(app.config["reports_dir"])
         journal = Path(app.forensic.journal_path)
-        return lambda: summarize(
-            directory, *filters, episode, reports_dir=reports, journal_path=journal
-        )
+
+        def read():
+            now = datetime.now(timezone.utc)
+            data = summarize(
+                directory, *filters, episode, reports_dir=reports, journal_path=journal, now=now
+            )
+            # Only a report preview consumes the full measurement history.
+            if preview and (data["preview"] or not filters[0].strip()):
+                try:
+                    days = {"day": 1, "week": 7, "month": 30}[filters[1]]
+                    rows = self.activity.log.read(now.timestamp(), 2 * days, predecessor=True)
+                    if rows:
+                        coverage = observations.coverage_report(rows, now.timestamp(), days)
+                        data["preview"] = (
+                            coverage
+                            + "\n\n"
+                            + data["preview"].replace(
+                                "Matching retained incidents only. Monitoring coverage is unknown.",
+                                "Matching retained episodes. Elapsed spans can include unobserved time.",
+                            )
+                        )
+                except Exception:  # noqa: BLE001 - preserve usable reports on storage errors
+                    data["history_status"] += " · Measurement history unavailable"
+            return data
+
+        return read
 
     def _request_history(self, app, preview):
         self.generation += 1
         self.review = None
         filters = app._dashboard.history_filters()
-        request = (self._history(app, filters), (self.generation, filters, preview))
+        request = (
+            self._history(app, filters, preview=preview),
+            (self.generation, filters, preview),
+        )
         if not self._start("history", *request):
             self.pending_history = request
 
@@ -286,11 +328,53 @@ class ReliabilityController:
         policy = getattr(app.state_machine, "policy", None)
         if action in ("history_refresh", "history_preview"):
             self._request_history(app, action == "history_preview")
-        elif action == "history_export":
+        elif action == "what_happened":
+            self.activity.explain(app)
+        elif action in {
+            "profile_trust",
+            "profile_private",
+            "choose_observe",
+            "choose_assist",
+            "choose_automatic",
+            "choose_resilient",
+        }:
+            profile = getattr(app, "profiles", None)
+            if not profile or not profile.key or app.capabilities.is_app_store:
+                return True
+            key = profile.key
+            if action.startswith("choose_") and (
+                not profile.trusted or not policy or app.capabilities.is_free
+            ):
+                return True
+            sharing = (
+                "Announce this Mac’s name and health to peers."
+                if cfg["peer_discovery_enabled"]
+                else "Nearby sharing stays off. Enable it in Settings only for trusted networks."
+            )
+            mode = cfg["recovery_mode"] if not app.capabilities.is_free else "observe"
+            info = {
+                "profile_trust": f"Allow configured service checks here. Recovery starts in {mode} mode. {sharing}",
+                "profile_private": "Pause peer sharing, service checks and automatic repairs on this network.",
+                "choose_observe": "Only watch and diagnose this connection.",
+                "choose_assist": "Ask before each built-in repair. A check runs again before approval.",
+                "choose_automatic": "Allow eligible local repairs, including DNS flush and DHCP renewal. Switching stays manual.",
+                "choose_resilient": "Allow eligible repairs, configured network switching and automatic return.",
+            }
+            if "profile" not in self.running and app.choice_prompt(
+                "Change this network profile?", info[action], "Apply", "Cancel"
+            ):
+                self._start("profile", lambda: profile.choose(action, key))
+        elif action in ("history_export", "export_pdf"):
             if self.review and self.review[0] == app._dashboard.history_filters():
                 text = self.review[1]
-                path = Path(cfg["reports_dir"]) / f"connection-summary-{uuid.uuid4().hex}.txt"
-                self._start("export", lambda: _write(path, text))
+                pdf = action == "export_pdf"
+                path = (
+                    Path(cfg["reports_dir"])
+                    / f"connection-summary-{uuid.uuid4().hex}.{'pdf' if pdf else 'txt'}"
+                )
+                self._start(
+                    "export", lambda: isp_pdf.write(path, text) if pdf else _write(path, text)
+                )
         elif action == "setup_check":
             app._refresh_privilege_status()
             self.setup_status = "Checking configured targets…"
@@ -312,7 +396,21 @@ class ReliabilityController:
             if expected and "repair" not in self.running and not app._poll_thread:
                 step = expected[0]
                 if app.choice_prompt(
-                    "Run this repair?", step.name + "\n" + step.reason, "Run once", "Cancel"
+                    "Run this repair?",
+                    step.name.replace("_", " ")
+                    + "\n"
+                    + step.reason
+                    + "\n"
+                    + {
+                        "flush_dns_cache": "Clear cached DNS answers. This cannot be undone.",
+                        "renew_dhcp_lease": "Request a new IP lease. Current connections may drop.",
+                        "switch_to_backup_network": "Change service priority. Restore the saved order with Roll back.",
+                    }.get(
+                        step.name,
+                        "Review this action before proceeding. It may change local connectivity.",
+                    ),
+                    "Run once",
+                    "Cancel",
                 ):
                     self._start(
                         "repair", lambda: policy.approve(app.state_machine, expected), step.name
@@ -356,6 +454,8 @@ class ReliabilityController:
             except queue.Empty:
                 break
             self.running.discard(name)
+            if self.activity.complete(app, name, result, meta, error):
+                continue
             if name == "history":
                 if self.pending_history:
                     self._start("history", *self.pending_history)
@@ -413,6 +513,15 @@ class ReliabilityController:
                     )
             elif name == "fleet":
                 self.fleet = result
+            elif name == "profile":
+                self.message = result
+                if app.peer_network and not app.profiles.can_share():
+                    app.peer_network.stop()
+                    app.peer_network = None
+                self.activity.generation += 1
+                self.activity.services = []
+                self.activity.service_note = ""
+                app.schedule_poll()
             elif name == "finish":
                 self.first_run = False
                 self.message = "Setup guide dismissed. You can run checks again at any time."
@@ -428,6 +537,7 @@ class ReliabilityController:
                 app.forensic.note(forensic_log.ESCALATION, "deferred", result=result)
             elif name == "repair":
                 self.message = result
+                self.activity.latest_action = "Repair · manual review · see History"
                 app.forensic.note(forensic_log.STEP, "dashboard", detail=meta, result=result)
                 if app.failover:
                     self._start("snapshot", app.failover.snapshot)
@@ -489,7 +599,26 @@ class ReliabilityController:
         if policy and policy.maintenance():
             setup += " · Maintenance window active"
         if self.first_run:
-            setup += "\n1. Check setup.  2. Review permission results in Diagnostics.  3. Choose recovery and optional measurements in Settings."
+            setup += (
+                "\nCheck setup, review permissions and choose whether to trust this connection."
+            )
+            setup += "\n" + (
+                "✓ Setup check complete"
+                if self.setup_status.startswith("Setup check at")
+                else "○ Run Check setup"
+            )
+            setup += " · " + (
+                "✓ Both checks passed"
+                if "Internet Passed · DNS Passed" in self.setup_status
+                else "○ Verify internet and DNS"
+            )
+            if not app.capabilities.is_app_store:
+                setup += "\n" + (
+                    "✓ Trusted network"
+                    if getattr(getattr(app, "profiles", None), "trusted", False)
+                    else "Private network mode · automatic repairs and nearby sharing paused"
+                )
+            setup += "\nNearby sharing announces your Mac’s name and health. Review peer discovery in Settings."
         if self.setup_status:
             setup += "\n" + self.setup_status
         if app._privilege_status_thread and app._privilege_status_thread.is_alive():
@@ -510,6 +639,13 @@ class ReliabilityController:
             ),
             *self.performance.get("diagnostics", []),
             *self.performance.get("warnings", []),
+            *[
+                f"{host} · {reason}"
+                for host, reason in (getattr(app.state_machine, "last_probe", None) or {})
+                .get("dns_details", {})
+                .items()
+                if reason != "resolved"
+            ],
             self.explanation,
             self.analysis,
         ]
@@ -521,6 +657,7 @@ class ReliabilityController:
             details="\n".join(filter(None, details)),
             fleet=self.fleet,
         )
+        self.activity.present(app, data, actions, policy)
         if force or self.previous != data:
             app._dashboard.set_overview(data)
             self.previous = data

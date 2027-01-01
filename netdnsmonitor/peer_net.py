@@ -315,7 +315,9 @@ class PeerNetwork:
         local_networks_fn: Optional[Callable[[], Optional[list]]] = None,
         shared_key: str | None = None,
         clock: Callable[[], float] = time.time,
+        permitted: Callable[[str], bool] = lambda _: True,
     ):
+        self.permitted = permitted
         self._auth = _PeerAuth(shared_key, clock) if shared_key is not None else None
         self.registry = registry
         self.host = host
@@ -458,6 +460,8 @@ class PeerNetwork:
         payload = self._payload(kind)
         sent = []
         for key, address in targets:
+            if not self.permitted(address):
+                continue
             try:
                 self.socket.sendto(payload, (address, self.send_port))
                 sent.append(key)
@@ -551,7 +555,7 @@ class PeerNetwork:
             return
         # Checked after parsing, so only well-formed messages of ours can cause
         # the interface list to be re-read.
-        if not self._sender_allowed(address):
+        if not self.permitted(address) or not self._sender_allowed(address):
             return
 
         self.registry.observe(
@@ -572,7 +576,7 @@ class PeerNetwork:
             self.on_change()
 
     def _reply_pong(self, address: str) -> None:
-        if self.socket is None:
+        if self.socket is None or not self.permitted(address):
             return
         with contextlib.suppress(OSError):
             self.socket.sendto(self._payload(PONG), (address, self.send_port))

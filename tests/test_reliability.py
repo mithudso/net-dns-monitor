@@ -27,7 +27,11 @@ def test_fresh_resolution_starts_with_configured_anchors(tmp_path):
     )
     with patch.object(app, "resolve_domains_parallel", return_value=[]) as resolve:
         app.build_resolution_job(config)()
-    assert resolve.call_args.args[0] == ["a.test", config["control_domain"]]
+    assert resolve.call_args.args[0] == [
+        "a.test",
+        config["control_domain"],
+        *config["dns_controls"],
+    ]
 
 
 @pytest.mark.parametrize(
@@ -135,7 +139,10 @@ def test_maintenance_budget_cooldown_and_switching_are_independent():
     assert "cooling" in p.hold(FAILOVER_STEP, "network")
     now[0] = 7200
     assert p.hold(FAILOVER_STEP, "network") is None
-    assert "resilient" in RecoveryPolicy({}).hold(FAILOVER_STEP, "network")
+    assert "observe" in RecoveryPolicy({}).hold(FAILOVER_STEP, "network")
+    assert "resilient" in RecoveryPolicy({"recovery_mode": "automatic"}).hold(
+        FAILOVER_STEP, "network"
+    )
 
 
 def test_existing_failover_choice_survives_config_upgrade(tmp_path):

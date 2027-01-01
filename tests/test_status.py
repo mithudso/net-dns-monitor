@@ -146,14 +146,14 @@ def test_title_before_the_first_ping_shows_a_digit_free_placeholder():
     assert not any(char.isdigit() for char in STATS_UNKNOWN)
 
 
-def test_a_failing_ping_turns_the_dot_red_even_while_the_gate_is_healthy():
+def test_a_failing_ping_shows_amber_until_the_gate_confirms_an_incident():
     """The gate debounces a 30s TCP poll; the heartbeat is 5s. If ping_down
     didn't drive the indicator, the menu bar would keep showing green for up to
     a minute after the network dropped.
     """
     title = build_title("healthy", None, stats=PING_DOWN_TEXT, ping_down=True)
-    assert RED in title
-    assert GREEN not in title and YELLOW not in title
+    assert YELLOW in title
+    assert GREEN not in title and RED not in title
 
 
 def test_a_failing_ping_reports_itself_as_a_ping_issue():
@@ -183,8 +183,8 @@ def test_ping_down_outranks_the_flaky_heuristic():
     assert "flaky" not in title
 
 
-def test_status_state_reports_incident_when_pings_are_unanswered():
-    assert status_state("healthy", consecutive_failures=0, ping_down=True) == "incident"
+def test_status_state_reports_flaky_when_only_pings_are_unanswered():
+    assert status_state("healthy", consecutive_failures=0, ping_down=True) == "flaky"
 
 
 def test_status_state_stays_healthy_when_pings_are_answered():
@@ -325,7 +325,7 @@ def test_status_report_follows_status_state_not_the_bare_gate():
     can force `incident` while the gate still reads healthy. A report that
     printed `flap_state` directly would disagree with the menu bar.
     """
-    assert "state:          incident" in build_status_report("healthy", ping_down=True)
+    assert "state:          flaky" in build_status_report("healthy", ping_down=True)
     assert "state:          flaky" in build_status_report("healthy", consecutive_failures=1)
 
 

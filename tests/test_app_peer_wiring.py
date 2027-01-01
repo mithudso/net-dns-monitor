@@ -6,6 +6,8 @@ a datagram onto a real network or collides with the installed app on the
 default port.
 """
 
+import ipaddress
+
 import pytest
 
 from netdnsmonitor.app import NetDnsMonitorApp
@@ -56,7 +58,11 @@ def make_app(tmp_path, **overrides):
     # probed port before the bind. start() reads the bound port back.
     app.config["peer_port"] = 0
     app.config["peer_record_path"] = str(tmp_path / "peers.json")
+    app.config["peer_discovery_enabled"] = True
     app.config.update(overrides)
+    app.profiles.read = lambda: dict(identity="test", subnet=ipaddress.IPv4Network("127.0.0.0/8"))
+    app.profiles.refresh()
+    app.profiles.choose("profile_trust", app.profiles.key)
     return app
 
 
@@ -212,7 +218,7 @@ def test_the_advertised_status_is_the_same_three_state_decision_as_the_menu_bar(
     app = make_app(tmp_path)
     assert app._peer_status() == "healthy"
     app.ping_stats = dict(app.ping_stats, down=True)
-    assert app._peer_status() == "incident"
+    assert app._peer_status() == "flaky"
     app.ping_stats = dict(app.ping_stats, down=False)
     app.state_machine = FakeStateMachine("healthy", consecutive_failures=1)
     assert app._peer_status() == "flaky"

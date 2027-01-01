@@ -227,9 +227,10 @@ Mitigations in the code:
 
 ### 6. Peer discovery (`peer_net.py`)
 
-The app broadcasts its hostname and health on UDP `peer_port` and listens for
-other copies. Direct downloads start with discovery enabled. The App Store
-edition starts with it disabled. The monitor continues if the listener fails.
+Peer discovery starts disabled in both editions. Enabling it broadcasts
+the Mac's hostname and health on UDP `peer_port` and listens for other
+copies. Direct builds also require trust for the current network and a
+known subnet. Monitoring continues if the listener cannot start.
 
 Mitigations in the code:
 

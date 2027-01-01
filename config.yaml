@@ -24,6 +24,9 @@ internal_targets: []
 # reading another app's data, a separate opt-in, not a silent default).
 # Add the handful of sites you actually care about:
 domains: []
+dns_controls: ["www.apple.com", "www.microsoft.com"]
+# Opt in on trusted networks with presets or endpoints without credentials.
+service_checks: []
   # - "example.com"
 
 poll_interval_seconds: 30
@@ -153,7 +156,7 @@ forensic_episodes_dir: "~/Library/Application Support/net-dns-monitor/episodes"
 # Nothing received over this socket is ever used as a path, a command, or an
 # argument. Datagrams are size-capped, JSON-only, protocol-tagged, and every
 # string is truncated and stripped of control characters.
-peer_discovery_enabled: true
+peer_discovery_enabled: false
 peer_port: 45737
 
 # Re-announce and heartbeat every known peer on this cadence.
@@ -460,9 +463,11 @@ auto_open_console: true
 
 # Recovery and alerts
 # observe, assist, automatic or resilient. See the reliability guide.
-# The budget is per running monitor per rolling hour. Maintenance uses
+# The budget is per rolling hour across restarts. Maintenance uses
 # local HH:MM-HH:MM and can span midnight.
-recovery_mode: "automatic"
+recovery_mode: "observe"
+profile_label: ""
+menu_sparkline: false
 repair_budget: 4
 repair_cooldown_seconds: 300
 maintenance_window: ""

@@ -18,8 +18,12 @@ Three tables:
 # --- settings --------------------------------------------------------------
 
 SETTING_TIPS = {
-    "recovery_mode": "Choose observe, assist, automatic or resilient. Resilient also allows configured service failover. Needs a restart.",
-    "repair_budget": "Maximum automatic or approved attempts per running monitor per hour. Zero blocks them. Needs a restart.",
+    "dns_controls": "Independent reference domains checked alongside the control domain. Use up to eight bare names. Restart to apply.",
+    "service_checks": "Opt in to service checks on trusted networks (on all networks in the App Store edition). Enter zoom, teams, microsoft365, chatgpt, claude, https://example.com, tcp://nas.local:443 or vpn://internal.example:443. Do not include credentials.",
+    "profile_label": "Optional local nickname such as Home, Work, Hotel, Hotspot or VPN. Save before choosing Trust network. Trust again to relabel.",
+    "menu_sparkline": "Add the recent ping latency trend to the menu bar.",
+    "recovery_mode": "Default for newly trusted networks. Choose observe, assist, automatic or resilient. Resilient also allows configured service failover. Needs a restart.",
+    "repair_budget": "Maximum automatic or approved attempts per rolling hour, including restarts. Zero blocks them. Needs a restart.",
     "repair_cooldown_seconds": "Minimum wait before repeating a repair in this session. Needs a restart.",
     "maintenance_window": "Local time range, including overnight. Leave blank for no maintenance window. Needs a restart.",
     "recovery_notifications": "Send one recovery notice for a declared incident after healthy checks return.",
@@ -66,7 +70,7 @@ SETTING_TIPS = {
     "dock_refresh_seconds": "Minimum seconds between Dock tile repaints when only the round-trip time changed.",
     "history_max_samples": "How many samples the graphs keep. Needs a restart.",
     # LAN peer discovery
-    "peer_discovery_enabled": "Broadcast this Mac's host name and health to the local network and listen for other copies. Needs a restart.",
+    "peer_discovery_enabled": "Share this Mac's host name and health with nearby copies. Direct builds require a trusted network. Needs a restart.",
     "peer_port": "UDP port used for peer discovery. Needs a restart.",
     "peer_announce_seconds": "How often this Mac announces itself to peers. Needs a restart.",
     "peer_current_seconds": "A peer heard from this recently is shown as current. Needs a restart.",
@@ -101,7 +105,7 @@ SETTING_TIPS = {
     "failover_speedtest_max_bytes": "Most bytes downloaded per throughput measurement. Needs a restart.",
     # Domain learning
     "probe_timeout_seconds": "Per-connection timeout for incident probes. 0 would fail every probe, so it is refused. Needs a restart.",
-    "control_domain": "A name that should always resolve; if it fails, the problem is the resolver, not the site. Needs a restart.",
+    "control_domain": "One reference name. Compare other references before diagnosing DNS. Needs a restart.",
     "learn_domains_from_logs": "Add names that failed in the unified log to the domains checked. Finds nothing on a stock macOS install, where the log masks host names. Needs a restart.",
     "max_learned_domains": "Most learned names kept. Needs a restart.",
     "domain_learn_interval_seconds": "How often the log is mined for names. Needs a restart.",

@@ -1,3 +1,4 @@
+import socket
 import threading
 import time
 from types import SimpleNamespace
@@ -35,7 +36,7 @@ def test_external_reachable_false_if_no_external_target_connects():
     assert prober()["external_reachable"] is False
 
 
-def test_dns_ok_false_if_any_domain_fails_to_resolve():
+def test_one_failed_name_does_not_establish_a_general_dns_outage():
     connect_fn = lambda host, port, timeout: True
     resolve_fn = lambda domain, timeout: domain != "broken.example"
     prober = make_prober(
@@ -45,7 +46,10 @@ def test_dns_ok_false_if_any_domain_fails_to_resolve():
         connect_fn=connect_fn,
         resolve_fn=resolve_fn,
     )
-    assert prober()["dns_ok"] is False
+    result = prober()
+    assert result["dns_ok"] is True
+    assert "1 of 2" in result["dns_notice"]
+    assert result["dns_details"] == {"good.example": "resolved", "broken.example": "lookup failed"}
 
 
 def test_dns_ok_none_when_no_domains_configured():
@@ -373,7 +377,9 @@ def test_connect_and_dns_cannot_extend_the_tick_budget(monkeypatch, inline_worke
     assert result["external_reachable"] is True
     assert result["internal_reachable"] is None
     assert result["domain_results"] == {"late.example": False}
-    assert result["dns_ok"] is False
+    assert result["dns_details"] == {"late.example": "timeout"}
+    assert result["dns_ok"] is None
+    assert result["deadline_skipped"] == ["dns_ok"]
     assert attempts == ["192.0.2.1", "late.example"]
 
 
@@ -442,3 +448,133 @@ def test_duplicate_domains_share_one_lookup_and_do_not_look_incomplete():
     assert attempted == ["a.example"]
     assert result["dns_ok"] is True
     assert "deadline_skipped" not in result
+
+
+@pytest.mark.parametrize(
+    "names,anchors,success,health",
+    [
+        (["one.example"], None, [], None),
+        (["one.example", "ONE.example."], None, [], None),
+        (["one.example", "two.example"], None, [], False),
+        (["one.example", "learned.example"], ["one.example"], [], None),
+        (["one.example", "learned.example"], ["one.example"], ["learned.example"], None),
+        (["one.example", "learned.example"], ["one.example"], ["one.example"], True),
+        (["learned.example"], [], ["learned.example"], None),
+    ],
+)
+def test_only_distinct_configured_references_can_corroborate_failure(
+    names, anchors, success, health
+):
+    probe = make_prober(
+        [], [], names, resolve_fn=lambda name, _: name in success, anchors=anchors
+    )()
+    assert probe["dns_ok"] is health
+    assert "deadline_skipped" not in probe
+    assert probe["dns_notice"]
+
+
+@pytest.mark.parametrize(
+    "exc,detail,expected",
+    [
+        (socket.gaierror(socket.EAI_NONAME, "private"), "name unavailable", None),
+        (socket.gaierror(socket.EAI_AGAIN, "private"), "temporary failure", False),
+        (TimeoutError("private"), "timeout", False),
+        (PermissionError("private"), "lookup unavailable", None),
+    ],
+)
+def test_dns_error_reason_does_not_leak_system_messages(monkeypatch, exc, detail, expected):
+    def fail(*_):
+        raise exc
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    names = ["one.example", "two.example"]
+    result = make_prober([], [], names)()
+    assert result["dns_details"] == dict.fromkeys(names, detail)
+    assert result["dns_ok"] is expected
+    assert "private" not in str(result)
+    assert probe_module.default_resolve(names[0], 1.0) is False
+
+
+def test_attempted_single_lookup_is_not_an_automatic_repair_trigger():
+    from netdnsmonitor.state_machine import StateMachine
+
+    names = ["blocked.example"]
+    probe = make_prober(
+        [("192.0.2.1", 443)],
+        [],
+        names,
+        connect_fn=lambda *_: True,
+        resolve_fn=lambda *_: False,
+        anchors=names,
+    )
+    machine = StateMachine(
+        prober=probe,
+        repair_executor=lambda *_: pytest.fail("must not repair"),
+        escalator=lambda *_: pytest.fail("must not escalate"),
+        failure_threshold=1,
+    )
+    for _ in range(3):
+        assert machine.tick() is None
+        assert machine.flap_gate.state == "healthy"
+        assert machine.last_probe["dns_ok"] is None
+        assert machine.monitor_error
+
+
+def test_correlated_lookup_failures_use_normal_threshold_and_recheck():
+    from netdnsmonitor.state_machine import StateMachine
+
+    names = ["one.example", "two.example"]
+    repaired = []
+    prober = make_prober(
+        [("192.0.2.1", 443)],
+        [],
+        names,
+        connect_fn=lambda *_: True,
+        resolve_fn=lambda *_: bool(repaired),
+        anchors=names,
+    )
+    machine = StateMachine(
+        prober=prober,
+        repair_executor=lambda step: repaired.append(step.name) or "checked",
+        escalator=lambda *_: pytest.fail("recovered"),
+        failure_threshold=2,
+    )
+    assert machine.tick() is None
+    assert not repaired
+    report = machine.tick()
+    assert report["classification"] == "dns"
+    assert report["resolved"] is True
+    assert "flush_dns_cache" in repaired
+
+
+def test_reference_timing_uses_the_median_success_and_excludes_learned_and_failed_names(
+    monkeypatch, inline_workers
+):
+    now = 500.0
+    monkeypatch.setattr(probe_module, "time", SimpleNamespace(monotonic=lambda: now))
+    delays = {"a.example": 0.01, "b.example": 0.02, "blocked.example": 0.4, "learned.example": 0.3}
+
+    def resolve(name, _budget):
+        nonlocal now
+        now += delays[name]
+        return name != "blocked.example"
+
+    result = make_prober([], [], list(delays), 1, resolve_fn=resolve, anchors=list(delays)[:3])()
+    assert result["dns_ms"] == 15
+    assert result["dns_ok"] is True
+    assert result["dns_notice"]
+    failed = make_prober([], [], ["blocked.example"], resolve_fn=resolve)()
+    assert "dns_ms" not in failed
+
+
+def test_local_lookup_errors_cannot_prune_learned_names():
+    def resolve(name, _budget):
+        if name == "private.example":
+            raise PermissionError
+        return True
+
+    result = make_prober([], [], ["a.example", "private.example"], resolve_fn=resolve)()
+    assert result["dns_ok"] is None
+    assert "deadline_skipped" not in result
+    assert result["dns_details"]["private.example"] == "lookup unavailable"
+    assert result["domain_results"] == {"a.example": True}

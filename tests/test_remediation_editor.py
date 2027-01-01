@@ -362,10 +362,23 @@ def test_a_custom_script_joins_the_apps_ladder_and_its_diagnosis(tmp_path, monke
     assert app.remediation_store.save("my_check", CUSTOM) == []
     from netdnsmonitor.classifier import Classification
 
+    ctx = {"identity": "test"}
+    app.profiles.read = lambda: ctx
+    app.profiles.refresh()
+    app.profiles.choose("profile_trust", app.profiles.key)
+    assert "my_check" not in [s.name for s in app.state_machine.ladder(Classification.DNS)]
+    assert app._custom_remediation_steps("dns") == []
+    app.profiles.choose("choose_automatic", app.profiles.key)
     names = [s.name for s in app.state_machine.ladder(Classification.DNS)]
     assert "my_check" in names
     assert [s.name for s in app._custom_remediation_steps("dns")] == ["my_check"]
     assert app._custom_remediation_steps("network") == []
+    executor = app.state_machine.repair_executor
+    assert executor.run_source("my_check", CUSTOM).outcome == "ok: custom ran"
+    ctx["identity"] = "different"
+    assert "my_check" not in [s.name for s in app.state_machine.ladder(Classification.DNS)]
+    assert app._custom_remediation_steps("dns") == []
+    assert executor.run_source("my_check", CUSTOM).outcome.startswith("skipped:")
 
 
 def test_a_window_that_fails_to_build_costs_the_editor_and_nothing_else(tmp_path, monkeypatch):

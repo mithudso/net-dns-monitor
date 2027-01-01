@@ -464,6 +464,10 @@ def test_a_broken_snapshot_does_not_take_down_the_menu(tmp_path):
 
 def test_the_switch_buttons_call_through_to_the_failover(tmp_path):
     app = NetDnsMonitorApp(config_path=str(tmp_path / "none.yaml"))
+    app.profiles.read = lambda: {"identity": "wired"}
+    app.profiles.refresh()
+    app.profiles.choose("profile_trust", app.profiles.key)
+    app.profiles.choose("choose_automatic", app.profiles.key)
     failover = FakeFailoverForMenu(MENU_SNAPSHOT)
     app.failover = failover
     notes = []

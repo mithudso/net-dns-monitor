@@ -788,3 +788,9 @@ downloads or Mac App Store releases changed. Before promoting, test
 Finder installation, first launch, Free restrictions, Premium features
 and the upgrade from the previous distribution on a clean Mac. Recheck
 the storefront assets, privacy wording and download settings at promotion.
+
+## v43 - 2026-12-31 - Connection insights and reliability
+
+Delta: 1
+
+Active on product/connection-insights-12 from 0b1e7a1. Implement all eight recommendation groups for direct version 1.2. Verify the integrated journeys, run the applicable optimizer family, then bootstrap. Preserve existing signed releases and the App Store version. Keep live network changes, private data and semantic indexing outside this work.

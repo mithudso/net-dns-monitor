@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3419 tests; the whole decision surface
+python3 -m pytest -q          # 3532 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3419 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3419 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3532 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -216,7 +216,7 @@ by the ping and throughput stats once the first ping lands):
 healthy   None           -> --ms 🟢 Net/DNS: healthy
 incident  dns            -> --ms 🔴 Net/DNS: dns issue
 incident  None           -> --ms 🔴 Net/DNS: unknown issue
-healthy   ping_down=True -> --ms 🔴 Net/DNS: ping issue
+healthy   ping_down=True -> --ms 🟡 Net/DNS: ping issue
 ```
 
 **The title is driven by the live flap-gate state, not by the last report.** That is a
@@ -233,6 +233,8 @@ First enabled in service order: Wi-Fi — failover is automatic
 ● Backup: Wi-Fi (en0) — reachable
 ─────────────────────────
 Open dashboard
+What just happened?
+Edit remediation scripts
 Open console
 Toggle mini window
 Open last report
@@ -878,7 +880,7 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3419 tests collected, with skips reported separately
+python3 -m pytest -q            # 3532 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
@@ -914,10 +916,12 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 47 | `test_maintenance_core_regressions.py` |
 | 46 | `test_router_window.py` |
 | 45 | `test_throughput.py` |
+| 45 | `test_service_monitor.py` |
 | 43 | `test_maintenance_resume_tooling.py` |
 | 41 | `test_localize.py` |
 | 41 | `test_domain_learner.py` |
 | 41 | `test_app_failover_wiring.py` |
+| 39 | `test_prober.py` |
 | 36 | `test_dns_query.py` |
 | 35 | `test_app_log_wiring.py` |
 | 34 | `test_updates.py` |
@@ -938,7 +942,6 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 26 | `test_net_stats.py` |
 | 26 | `test_graphs.py` |
 | 25 | `test_history.py` |
-| 24 | `test_prober.py` |
 | 24 | `test_ping_monitor.py` |
 | 23 | `test_state_machine.py` |
 | 23 | `test_alert.py` |
@@ -949,8 +952,10 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 21 | `test_app_settings_wiring.py` |
 | 21 | `test_app_privilege_wiring.py` |
 | 20 | `test_reliability.py` |
+| 20 | `test_activity_chart.py` |
 | 19 | `test_router_scripts.py` |
 | 19 | `test_console_window.py` |
+| 19 | `test_connection_review.py` |
 | 19 | `test_check_docs.py` |
 | 19 | `test_app_peer_wiring.py` |
 | 18 | `test_resolution_prober.py` |
@@ -962,6 +967,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 15 | `test_insights.py` |
 | 15 | `test_escalation.py` |
 | 14 | `test_ui_windows.py` |
+| 14 | `test_network_profiles.py` |
 | 14 | `test_log_watcher.py` |
 | 14 | `test_app_notification_wiring.py` |
 | 13 | `test_direct_release.py` |
@@ -990,7 +996,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 2 | `test_maintenance_resume_safety.py` |
 | 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3419** | **total** |
+| **3532** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,

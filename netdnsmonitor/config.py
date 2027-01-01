@@ -21,7 +21,11 @@ from netdnsmonitor.classifier import Classification
 from netdnsmonitor.system_log import DEFAULT_NOISE_PATTERNS
 
 DEFAULT_CONFIG = {
-    "recovery_mode": "automatic",
+    "recovery_mode": "observe",
+    "profile_label": "",
+    "menu_sparkline": False,
+    "service_checks": [],
+    "dns_controls": ["www.apple.com", "www.microsoft.com"],
     "repair_budget": 4,
     "repair_cooldown_seconds": 300,
     "maintenance_window": "",
@@ -145,7 +149,7 @@ DEFAULT_CONFIG = {
     # to anything on the same LAN. That is the point of the feature, but it is a
     # disclosure, so it has its own switch. Nothing received over this socket is
     # ever used as a path, a command, or an argument; see peer_net.py.
-    "peer_discovery_enabled": True,
+    "peer_discovery_enabled": False,
     "peer_port": 45737,
     # Re-announce and heartbeat every known peer on this cadence.
     "peer_announce_seconds": 300,
@@ -354,6 +358,7 @@ PATH_KEYS = (
 # refused rather than iterated a character at a time.
 LIST_KEYS = (
     "domains",
+    "dns_controls",
     "sensitive_strings",
     "log_view_noise_patterns",
     "email_recipients",
@@ -368,7 +373,9 @@ LIST_KEYS = (
 # failover_trigger_classifications is deliberately absent -- null there means
 # "use the default"; see normalize_config.
 EMPTY_WHEN_NULL = (
+    "service_checks",
     "domains",
+    "dns_controls",
     "sensitive_strings",
     "log_view_noise_patterns",
     "email_recipients",
@@ -608,7 +615,19 @@ def validate_config(config: dict) -> None:
     # `failover_trigger_classifications: network` becomes a set of letters that
     # no classification matches, so failover never triggers, and a bare
     # `email_recipients` address is mailed one character at a time.
-    if config.get("recovery_mode", "automatic") not in (
+    if "service_checks" in config and config["service_checks"] != []:
+        from netdnsmonitor.service_monitor import validate_checks
+
+        try:
+            validate_checks(config["service_checks"])
+        except ValueError as exc:
+            raise ConfigError("service_checks", f"service_checks: {exc}") from None
+    label = config.get("profile_label", "")
+    if not isinstance(label, str) or len(label) > 40 or not label.isprintable():
+        raise ConfigError(
+            "profile_label", "profile_label must contain at most 40 printable characters"
+        )
+    if config.get("recovery_mode", "observe") not in (
         "observe",
         "assist",
         "automatic",
@@ -763,11 +782,14 @@ def validate_config(config: dict) -> None:
                 key, f"config key '{key}' must be a port from 1 to 65535, got {config[key]!r}"
             )
 
-    if "domains" in config and isinstance(config["domains"], (list, tuple)):
-        for item in config["domains"]:
-            problem = domain_problem(item)
-            if problem is not None:
-                raise ConfigError("domains", f"config key 'domains': {problem}")
+    for key in ("domains", "dns_controls"):
+        if isinstance(config.get(key), (list, tuple)):
+            if key == "dns_controls" and len(config[key]) > 8:
+                raise ConfigError(key, "dns_controls accepts up to eight names")
+            for item in config[key]:
+                problem = domain_problem(item)
+                if problem is not None:
+                    raise ConfigError(key, f"config key '{key}': {problem}")
     if config.get("control_domain") is not None:
         problem = domain_problem(config["control_domain"])
         if problem is not None and config["control_domain"] != "":
@@ -778,7 +800,12 @@ def validate_config(config: dict) -> None:
     # UNCLASSIFIED, and the state machine counts that as a failing tick -- a
     # permanent incident, with its alert and escalation, on a healthy network.
     has_both = "domains" in config and "control_domain" in config
-    if has_both and not config["domains"] and not config["control_domain"]:
+    if (
+        has_both
+        and not config["domains"]
+        and not config["control_domain"]
+        and not config.get("dns_controls")
+    ):
         raise ConfigError(
             "control_domain",
             "config key 'control_domain' cannot be empty while 'domains' is "
@@ -842,6 +869,9 @@ def load_config(path: str, default_overrides: Optional[Mapping[str, object]] = N
                 f"pairs, got a top-level {type(user_config).__name__}"
             )
         config.update(user_config)
+        # A pre-upgrade DNS allowlist must not silently start contacting new sites.
+        if "dns_controls" not in user_config and {"control_domain", "domains"} & user_config.keys():
+            config["dns_controls"] = []
         # Preserve existing explicit failover opt-in when upgrading a pre-policy config.
         if "recovery_mode" not in user_config and user_config.get("failover_enabled") is True:
             config["recovery_mode"] = "resilient"

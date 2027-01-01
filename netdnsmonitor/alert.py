@@ -170,7 +170,7 @@ def network_failed(
     app_fn: AppFn = _shared_application,
     run_fn: RunFn = subprocess.run,
 ) -> None:
-    """The alert itself: bounce, notify, and leave a line in the log.
+    """Report a missed heartbeat without asserting a connection failure.
 
     The log line is what makes this verifiable after the fact -- whether macOS
     drew the banner is not observable from here, but whether the app decided to
@@ -180,8 +180,13 @@ def network_failed(
     if error:
         message += f" -- {error}"
     _log(message)
-    bounce_dock(app_fn=app_fn)
-    notify(message, title=f"{APP_NAME}: network failed", run_fn=run_fn)
+    # Filtering ICMP is common. A critical Dock bounce would announce an
+    # outage even on a working network. Let the independent poll decide.
+    notify(
+        "No ping reply. Check Overview for address and DNS results.",
+        title=f"{APP_NAME}: Ping unavailable",
+        run_fn=run_fn,
+    )
 
 
 def network_recovered(host: str, app_fn: AppFn = _shared_application) -> None:

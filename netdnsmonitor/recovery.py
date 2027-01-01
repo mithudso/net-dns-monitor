@@ -15,14 +15,15 @@ SWITCH = "switch_to_backup_network"
 class RecoveryPolicy:
     """Decide and reserve under the state machine's single repair lock.
 
-    The session budget charges attempts, including partial and failed steps.
-    Time of day controls maintenance. A monotonic clock controls the budget.
+    The shared budget charges attempts, including partial and failed steps.
+    Time of day controls maintenance. A local ledger keeps reservations across restarts.
     """
 
     def __init__(
         self, config: dict, *, clock: Callable = time.monotonic, local_time: Callable = datetime.now
     ):
         config = DEFAULT_CONFIG | config
+        self.profiles = None
         self.mode = config["recovery_mode"]
         self.budget = config["repair_budget"]
         self.cooldown = config["repair_cooldown_seconds"]
@@ -42,6 +43,9 @@ class RecoveryPolicy:
     def hold(self, step: LadderStep, category: str, *, approved: bool = False) -> str | None:
         if step.kind == "check":
             return None
+        if self.profiles is not None and not self.profiles.still_here():
+            self.pending.clear()
+            return "skipped: network trust unavailable or changed"
         if self.mode == "observe":
             return "skipped: observe mode"
         if self.maintenance():
@@ -54,6 +58,8 @@ class RecoveryPolicy:
             return "pending: confirm in Overview"
         if step.name == SWITCH and self.mode == "automatic":
             return "skipped: automatic switching requires resilient mode"
+        if self.profiles is not None:
+            return self.profiles.ledger.reserve(step.name, self.budget, self.cooldown)
         now = self.clock()
         while self.attempts and self.attempts[0][0] <= now - max(3600, self.cooldown):
             self.attempts.popleft()
@@ -89,4 +95,8 @@ class RecoveryPolicy:
             return f"{step.name} — {outcome}. Recheck: {state.value if ran else 'unknown'}."
 
     def allow_failback(self) -> bool:
-        return self.mode == "resilient" and not self.maintenance()
+        return (
+            self.mode == "resilient"
+            and not self.maintenance()
+            and (self.profiles is None or self.profiles.still_here())
+        )
