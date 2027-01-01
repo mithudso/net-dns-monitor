@@ -131,7 +131,12 @@ class Capture:
         return f"{label} · {left} s left"
 
     def mark(self, app):
+        activity = app.reliability.activity
+        if activity.freeze:
+            activity.end_freeze(app, self._wall())
+            return
         if self._until is not None:
+            activity.mark_during_capture(app, self._wall())
             return
         if self._begin(app, self._clock()):
             self.tick(app)
@@ -143,7 +148,10 @@ class Capture:
             self._window.reset()
             return False
         event = "Automatic capture" if reason else "Stall marked"
-        app.reliability.activity.capture(app, self._wall(), None, event, INTERVAL)
+        at = self._wall()
+        if not reason:
+            app.reliability.activity.freeze = (at, context[1])
+        app.reliability.activity.capture(app, at, None, event, INTERVAL)
         self._window.reset()
         self._automatic = bool(reason)
         self._allowed_at = started + COOLDOWN

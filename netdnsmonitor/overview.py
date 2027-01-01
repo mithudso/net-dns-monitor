@@ -32,7 +32,11 @@ OPTIONAL = {
     ),
     "mark_stall": (
         "I'm having a problem",
-        "Mark the last five minutes and capture one minute of extra checks without a repair.",
+        "Start a reported freeze and capture the surrounding readings. Shortcut ⌃⌥⌘F when available.",
+    ),
+    "working_again": (
+        "Working again",
+        "End your reported freeze. Scheduled checks determine recovery separately. Shortcut ⌃⌥⌘F when available.",
     ),
     "what_happened": (
         "What just happened?",
@@ -233,6 +237,7 @@ class DashboardPages:
         p = self.overview
         self.current_title = self._label(p, "Current status", 17, strong=True)
         self.app_health = self._label(p, "", 15, strong=True)
+        self.monitoring_profiles = self._label(p, "", 14)
         self.retest = self._label(p, "", 14)
         self.current_incident = None
         self.path_title = self._label(p, "Connection estimates · network path only", 14, muted=True)
@@ -282,6 +287,7 @@ class DashboardPages:
         for view in (
             *self.readiness,
             self.app_health,
+            self.monitoring_profiles,
             self.retest,
             self.path_title,
             self.power,
@@ -480,24 +486,28 @@ class DashboardPages:
         self.show_page("overview")
         self.overview.scrollPoint_((0, 0))
 
+    def select_incident(self, marker, name, network) -> None:
+        """Use the original saved marker, even if the current network differs."""
+        self.filters_changed()
+        self.health.network.selectItemAtIndex_(
+            self.health.keys.index(network) if network in self.health.keys else 0
+        )
+        self.health.refresh()
+        self.period.setSelectedSegment_(2)
+        self.query.setStringValue_("")
+        self._captures([(marker, name)])
+        self.replay.selectItemAtIndex_(1)
+        self.buttons["focus_incident"].setHidden_(False)
+        self.show_page("history")
+        self.health.focus_incident(marker[0] if isinstance(marker, tuple) else marker, network)
+        self.timeline.scrollPoint_((0, max(0, self.incident_title.frame().origin.y - 10)))
+
     def action(self, identifier: str) -> str | None:
         """Return the app action, or handle presentation-only updates here."""
         if identifier == "view_incident":
             if not self.current_incident or self.buttons[identifier].isHidden():
                 return None
-            marker, name, network = self.current_incident
-            self.health.network.selectItemAtIndex_(
-                self.health.keys.index(network) if network in self.health.keys else 0
-            )
-            self.health.refresh()
-            self.period.setSelectedSegment_(2)
-            self.query.setStringValue_("")
-            self._captures([(marker, name)])
-            self.replay.selectItemAtIndex_(1)
-            self.buttons["focus_incident"].setHidden_(False)
-            self.show_page("history")
-            self.health.focus_incident(marker[0], network)
-            self.timeline.scrollPoint_((0, max(0, self.incident_title.frame().origin.y - 10)))
+            self.select_incident(*self.current_incident)
             return None
         if identifier == "focus_incident":
             marker = self._marker()
@@ -645,6 +655,7 @@ class DashboardPages:
             )
         for key in (
             "app_health",
+            "monitoring_profiles",
             "retest",
             "forecast",
             "profile_status",
@@ -823,6 +834,7 @@ class DashboardPages:
                 "view_incident",
                 "what_happened",
                 "mark_stall",
+                "working_again",
                 "approve_repair",
                 "rollback",
                 "insights",
@@ -833,6 +845,8 @@ class DashboardPages:
         )
         if not self.retest.isHidden():
             y = _paragraph(self.retest, 0, y, width) + 9
+        if not self.monitoring_profiles.isHidden():
+            y = _paragraph(self.monitoring_profiles, 0, y, width) + 9
         if not self.readiness[0].isHidden():
             y = _paragraph(self.path_title, 0, y, width) + 5
             columns = 4 if width >= 760 else 2

@@ -20,6 +20,7 @@ Three tables:
 SETTING_TIPS = {
     "dns_controls": "Independent reference domains checked alongside the control domain. Use up to eight bare names. Restart to apply.",
     "service_checks": "Choose services and add optional comma-separated endpoints such as https://example.com, tcp://nas.local:443 or vpn://internal.example:443. Leave all blank to stop. Never include credentials or paths.",
+    "monitoring_profiles": "Group existing checks in Overview. Use Add or edit, or enter Work=teams+vpn+dns, Calls=zoom+teams. Profiles never enable checks. Leave blank to restore default groups.",
     "service_alerts": "Show local notifications for the services you select. This does not turn on checks.",
     "weekly_reports": "Save a weekly summary on this Mac. Turn off to stop new summaries and hide older ones.",
     "profile_label": "Optional local nickname such as Home, Work, Hotel, Hotspot or VPN. Save before choosing Trust network. Trust again to relabel.",

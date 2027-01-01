@@ -411,8 +411,9 @@ class ReliabilityController:
             )
             previous = app.state_machine.last_probe if valid else None
             self.activity.start_retest(app, dict(previous or {}))
-        elif action == "mark_stall":
-            app.mark_stall()
+        elif action in ("mark_stall", "working_again"):
+            if (action == "working_again") == bool(self.activity.freeze):
+                app.mark_stall()
         elif action == "what_happened":
             self.activity.explain(app)
         elif action in {
@@ -548,6 +549,8 @@ class ReliabilityController:
                 )
                 continue
             if self.activity.complete(app, name, result, meta, error):
+                if name == "services" and hasattr(app, "_refresh_title"):
+                    app._refresh_title()
                 continue
             if name == "repair" and isinstance(meta, tuple):
                 meta, network = meta

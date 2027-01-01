@@ -12,7 +12,7 @@
 **Contact:** mitchphudson@gmail.com
 **Original effective date:** 2026-09-27
 
-This source describes the app as of 2026-12-31. The separate
+This source describes the app as of 2027-01-01. The separate
 App Store policy page may still carry the earlier wording.
 
 ## Summary
@@ -78,6 +78,18 @@ Extra checks during slow diagnosis, **Test again** or a requested one-minute
 capture use the same configured destinations. They can increase request frequency.
 Historical comparisons and warnings use these local readings. A PDF
 includes the summary reviewed in Preview and stays local until you share it.
+
+The menu shortcut registers one key combination with macOS. It does not
+monitor typing. Reported freeze times, durations, changes in network
+settings and diagnostic results stay in local history. DNS comparisons
+use numbers in saved events and exports. Only the live comparison shows
+the configured names. Monitoring profile names and selections are stored
+in local settings. Creating a group does not enable any new checks.
+
+Clicking an incident notification uses a random identifier to look up
+the saved evidence on this Mac. The link carries no address, network name
+or file path. Links expire after 30 days and may become unavailable sooner
+if the associated evidence is removed.
 
 Settings keeps a private draft beside your configuration on this Mac.
 It can contain changed switches, numbers, recovery mode and built-in service

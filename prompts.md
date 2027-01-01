@@ -451,3 +451,9 @@ Implement all recommendations
 Delta: 1
 
 Implement all recommendations
+
+## v48 - 2027-01-01 - Incident follow-up
+
+Delta: 1
+
+Implement all of the recommendations

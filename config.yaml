@@ -29,6 +29,9 @@ dns_controls: ["www.apple.com", "www.microsoft.com"]
 # Optional checks contact the chosen hosts on trusted networks in direct
 # editions and on all networks in the App Store edition. Never add credentials.
 service_checks: []
+# Overview groups reuse existing readings. Example ["Work=teams+dns+vpn", "Calls=zoom+teams"].
+# A profile never turns a check on. Removed or unchecked services show as unselected.
+monitoring_profiles: []
 service_alerts: false   # Local notifications for configured services only.
 weekly_reports: true   # Automatically save weekly summaries on this Mac.
 

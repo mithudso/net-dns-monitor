@@ -14,6 +14,7 @@ from dataclasses import astuple, dataclass, fields
 from datetime import datetime
 from itertools import pairwise
 from sqlite3 import Connection
+from typing import NamedTuple
 
 from netdnsmonitor.observations import DAY, Log, continuous, number
 from netdnsmonitor.service_monitor import _PRESETS, _target, http_reply
@@ -41,8 +42,21 @@ def safe_service_result(result: str) -> str | None:
     return result if isinstance(result, str) and result in _OUTCOMES else None
 
 
-def failed_service_result(result: str) -> bool:
+def safe_comparison(value: str) -> str | None:
+    if isinstance(value, str):
+        before, _, after = value.partition(" → ")
+        if safe_service_result(before) and safe_service_result(after):
+            return value
+    return None
+
+
+def failed_service_result(result: str | None) -> bool:
     return _OUTCOMES.get(result) == "failed"
+
+
+def intermediate_reply(result: str) -> bool:
+    """These HTTP responses show contact but do not confirm a successful check."""
+    return _OUTCOMES.get(result) in {"redirected", "auth", "denied", "replied"}
 
 
 def service_result(row: dict) -> str:
@@ -104,9 +118,14 @@ class Event:
     # Snapshot the live alert gate before each regular reading. A reset on
     # reload or pause cannot be reconstructed reliably from timestamps.
     prior_failures: int | None = None
+    # Ties follow-ups to their opening marker. For regular service checks,
+    # a neutral HTTP reply breaks the consecutive count but keeps this link.
+    incident_at: float | None = None
 
     def describe(self, aliases: dict[str, str]) -> str:
         who = aliases.get(self.service, "Custom service") if self.service else self.name
+        if self.name == "Test again" and self.service:
+            return f"{who} · Diagnostic retest · {safe_comparison(self.result) or 'Unavailable'}"
         outcome = (
             (safe_service_result(self.result) or "Unavailable") if self.service else self.result
         )
@@ -121,6 +140,7 @@ _ADDITIONS = {
     "sample_kind": "TEXT NOT NULL DEFAULT 'legacy'",
     **dict.fromkeys(_TIMINGS, "REAL"),
     "prior_failures": "INTEGER",
+    "incident_at": "REAL",
 }
 
 
@@ -129,7 +149,7 @@ def ensure_timeline(db: Connection) -> None:
     db.execute("""CREATE TABLE IF NOT EXISTS timeline(
         at REAL, network TEXT, name TEXT, result TEXT, service TEXT, elapsed REAL,
         sample_kind TEXT NOT NULL DEFAULT 'legacy', dns_ms REAL, tcp_ms REAL, tls_ms REAL, http_ms REAL,
-        prior_failures INTEGER)""")
+        prior_failures INTEGER, incident_at REAL)""")
     db.execute("CREATE INDEX IF NOT EXISTS timeline_at ON timeline(at)")
     if set(_ADDITIONS).difference(r[1] for r in db.execute("PRAGMA table_info(timeline)")):
         # The history reader and the recorder may both be the first opener.
@@ -186,6 +206,7 @@ def transitions(
 ) -> list[tuple[float, str]]:
     """Recovery requires a failed reading in the same uninterrupted network visit."""
     previous = {}
+    awaiting = {}
     result = []
     switches = sorted(switch_times or ())
     segment = None
@@ -193,13 +214,22 @@ def transitions(
         current = item.network, bisect_right(switches, item.at)
         if current != segment:
             previous.clear()
+            awaiting.clear()
             segment = current
-        if not item.service:
+        if not item.service or item.name == "Test again":
             result.append((item.at, item.describe(aliases)))
             continue
         key = item.service, item.sample_kind
         last = previous.get(key)
         previous[key] = item.result
+        if item.incident_at is None or awaiting.get(key) != item.incident_at:
+            awaiting.pop(key, None)
+        if (
+            item.incident_at is not None
+            and intermediate_reply(item.result)
+            and failed_service_result(last)
+        ):
+            awaiting[key] = item.incident_at
         if item.prior_failures == 0 and _OUTCOMES.get(last) == "failed":
             # Network/configuration changes, missing polls or a restart can
             # end the alert streak even while the visible path looks stable.
@@ -207,12 +237,15 @@ def transitions(
         if last == item.result:
             continue
         if item.result == "Passed":
-            if not item.network or _OUTCOMES.get(last) != "failed":
+            uncertain = awaiting.pop(key, None) is not None
+            if not item.network or not (uncertain or failed_service_result(last)):
                 continue
             text = aliases.get(item.service, "Custom service")
             if item.sample_kind == "diagnostic":
                 text += " · Diagnostic"
             text += " · Responding again"
+            if uncertain:
+                text += " · Recovery time uncertain"
         elif short and item.result in ("Unavailable", "Unmeasured"):
             continue
         else:
@@ -283,12 +316,21 @@ class _ServiceGroup:
         }
 
 
+class _Streak(NamedTuple):
+    failures: int = 0
+    at: float = 0
+    network: str | None = None
+    incident_at: float | None = None
+    uncertain: bool = False
+
+
 class Timeline:
     def __init__(self, log: Log):
         self.log = log
         self.recent: deque[Event] = deque(maxlen=8192)
         self.waiting: deque[Event] = deque(maxlen=1024)
-        self.streaks: dict[str, tuple[int, float, str | None]] = {}
+        self.streaks: dict[str, _Streak] = {}
+        self.notice_markers: list[tuple[float, str]] = []
         self._trim = None
         self.revision = 0
 
@@ -296,6 +338,17 @@ class Timeline:
         self.recent.append(event)
         self.waiting.append(event)
         self.revision += 1
+
+    def reset(self) -> None:
+        self.streaks.clear()
+        self.notice_markers.clear()
+
+    def failure_starts(self) -> dict[str, float]:
+        return {
+            token: state.at if state.incident_at is None else state.incident_at
+            for token, state in self.streaks.items()
+            if state.failures or state.incident_at is not None
+        }
 
     def samples(
         self,
@@ -309,6 +362,7 @@ class Timeline:
     ) -> list[str]:
         """A delayed or missing sample cannot supply the second failed reading."""
         notices = []
+        self.notice_markers = []
         if not extra:
             observed = set(list(aliases)[: len(rows)])
             self.streaks = {k: v for k, v in self.streaks.items() if k in observed}
@@ -316,9 +370,26 @@ class Timeline:
             ok = row.get("ok")
             result = service_result(row)
             elapsed = None if result in (_PAUSED, "Unmeasured") else number(row.get("elapsed_ms"))
-            n, prior, prior_network = self.streaks.get(token, (0, 0, None))
-            if not network or network != prior_network or not 0 < at - prior <= 1.6 * cadence:
-                n = 0
+            prior = self.streaks.get(token, _Streak())
+            if (
+                extra
+                or not network
+                or network != prior.network
+                or not 0 < at - prior.at <= 1.6 * cadence
+            ):
+                prior = _Streak()
+            opened = prior.incident_at
+            if not extra and ok is False and prior.failures == 1 and opened is None:
+                opened = prior.at
+                notices.append(f"{aliases[token]} failed two checks. Open History for details.")
+                self.notice_markers.append((opened, token))
+            elif ok is True and opened is not None:
+                suffix = " Recovery time uncertain." if prior.uncertain else ""
+                notices.append(f"{aliases[token]} responded again.{suffix}")
+                self.notice_markers.append((opened, token))
+            elif ok is not False and not intermediate_reply(result):
+                # VPN pauses and missing measurements end the observation.
+                opened = None
             self.add(
                 Event(
                     at,
@@ -329,17 +400,20 @@ class Timeline:
                     elapsed,
                     "diagnostic" if extra else "regular",
                     *(None if result == _PAUSED else number(row.get(key)) for key in _TIMINGS),
-                    prior_failures=None if extra else n,
+                    prior_failures=None if extra else prior.failures,
+                    incident_at=opened,
                 )
             )
             if extra:
                 continue
-            title = aliases[token]
-            if ok is True and n >= 2:
-                notices.append(f"{title} responded again.")
-            elif ok is False and n == 1:
-                notices.append(f"{title} failed two checks. Open History for details.")
-            self.streaks[token] = (n + 1 if ok is False else 0, at, network)
+            pending = opened if ok is not True else None
+            self.streaks[token] = _Streak(
+                prior.failures + 1 if ok is False else 0,
+                at,
+                network,
+                pending,
+                pending is not None and (prior.uncertain or intermediate_reply(result)),
+            )
         return notices
 
     def recap(
@@ -402,7 +476,7 @@ class Timeline:
                     for row in db.execute(
                         f"""SELECT {_COLUMNS} FROM (
                             SELECT *, rowid AS seq, lag(result) OVER (
-                                PARTITION BY network,service,sample_kind ORDER BY at,rowid
+                                PARTITION BY network,service,sample_kind,name ORDER BY at,rowid
                             ) AS prior FROM timeline WHERE at BETWEEN ? AND ?
                         ) WHERE service='' OR result IS NOT prior OR at>=?
                         ORDER BY at DESC, seq DESC LIMIT 8192""",
@@ -427,7 +501,7 @@ class Timeline:
             return {}
         query = f"""SELECT service, sample_kind, CAST((?-at)/3600 AS INTEGER),
             result, elapsed, dns_ms, tcp_ms, tls_ms, http_ms
-            FROM timeline WHERE at>? AND at<=? AND service IN ({",".join("?" for _ in aliases)})"""
+            FROM timeline WHERE name='Service' AND at>? AND at<=? AND service IN ({",".join("?" for _ in aliases)})"""
         params = [now, now - 7 * DAY, now, *aliases]
         if network is not None:
             query += " AND network=?"

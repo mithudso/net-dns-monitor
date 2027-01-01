@@ -791,6 +791,30 @@ manual retests, committed incident selection and local chart snapshots.
 
 Used by reliability. Entry points include `Activity`. Covered by `tests/test_connection_review.py`.
 
+### `netdnsmonitor/incident_evidence.py`
+
+Compares individual DNS results, describes changes to the active link and validates saved context for incident previews.
+
+Covered by `tests/test_incident_evidence.py`.
+
+### `netdnsmonitor/freeze_shortcut.py`
+
+Registers and releases the freeze shortcut. The menu remains available on a registration conflict.
+
+Covered by `tests/test_freeze_shortcut.py`.
+
+### `netdnsmonitor/notification_links.py`
+
+Resolves opaque notification identifiers against the private measurement database.
+
+Covered by `tests/test_notification_links.py`.
+
+### `netdnsmonitor/monitoring_profiles.py`
+
+Validates named groups and renders current readings without scheduling probes.
+
+Covered by `tests/test_monitoring_profiles.py`.
+
 ### `netdnsmonitor/application_health.py`
 
 Reads bounded endpoint timing references per network and outcome. Formats

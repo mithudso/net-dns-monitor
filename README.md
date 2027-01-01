@@ -4,7 +4,18 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
-**Version 1.5** shows application failures alongside connection health.
+**Version 1.6** connects a failure, your own observations and the next
+scheduled success in one incident. Click a macOS incident notification to
+open the saved evidence. The menu bar counts affected apps even when the
+internet checks pass. Group endpoints and dependencies in **Settings →
+Application monitoring → Monitoring profiles**. Groups use existing checks.
+
+Press **Control–Option–Command–F** to mark a freeze, then press it again
+when things work. The menu and Overview offer the same controls if the
+shortcut is taken. Reported duration stays separate from measured downtime.
+History shows recent network changes and diagnostic retests. **Test again**
+identifies individual DNS names locally. Shared previews use numbers.
+
 When a meeting freezes, **Test again** compares the latest measurements with
 a fresh, read-only test. Two consecutive scheduled failures for one service
 on the same identified network create an incident. **View incident** opens

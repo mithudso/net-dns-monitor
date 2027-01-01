@@ -42,7 +42,7 @@ from typing import Callable, Optional
 
 import yaml
 
-from netdnsmonitor import ui_style
+from netdnsmonitor import monitoring_profiles, ui_style
 from netdnsmonitor.config import (
     DEFAULT_CONFIG,
     PATH_KEYS,
@@ -53,6 +53,7 @@ from netdnsmonitor.config import (
     validate_config,
 )
 from netdnsmonitor.service_monitor import _PRESETS as SERVICE_PRESETS
+from netdnsmonitor.service_monitor import validate_checks
 from netdnsmonitor.settings_recovery import Draft, config_revision, previous_settings
 from netdnsmonitor.ui_catalog import CONTROL_TIPS, GROUP_TIPS, SETTING_TIPS
 
@@ -63,6 +64,7 @@ GROUPS = [
         "Application monitoring",
         [
             ("service_checks", "Custom endpoints (comma separated)", "list"),
+            ("monitoring_profiles", "Monitoring profiles", "list"),
             ("service_alerts", "Local service alerts", "bool"),
             ("weekly_reports", "Save weekly reports on this Mac", "bool"),
         ],
@@ -1007,6 +1009,19 @@ class SettingsWindow:
                     )
                 if key == "service_checks":
                     field.setPlaceholderString_("https://example.com")
+                elif key == "monitoring_profiles":
+                    field.setPlaceholderString_("Work=teams+dns+vpn")
+                    row_label.setFrameSize_((145, 18))
+                    self.profile_menu, _ = ui_style.make_pulldown(
+                        AppKit,
+                        AppKit.NSMakeRect(157, y, 147, 24),
+                        "Add or edit…",
+                        SETTING_TIPS[key],
+                        [],
+                        self._target,
+                    )
+                    self.profile_menu.setAccessibilityLabel_("Add or edit monitoring profiles")
+                    document.addSubview_(self.profile_menu)
                 elif kind in ("list", "targets"):
                     field.setPlaceholderString_("Separate entries with commas")
                 field.setIdentifier_(key)
@@ -1108,6 +1123,7 @@ class SettingsWindow:
             return values
 
     def _filter(self, *, reset: bool = True) -> None:
+        self._profile_options()
         words = self.search.stringValue().casefold().split()
         edits = self.changed_keys(self._editor_values()) if self._loaded else set()
         changes = edits | self._pending
@@ -1152,6 +1168,8 @@ class SettingsWindow:
                     if visible:
                         y += SERVICE_HEIGHT
                 label, field, active = self._rows[key]
+                if key == "monitoring_profiles":
+                    place(self.profile_menu, visible, y)
                 place(label, visible, y + 3)
                 place(field, visible, y)
                 place(active, visible, y + 3)
@@ -1166,6 +1184,7 @@ class SettingsWindow:
     def _edited(self, preset: str = "") -> None:
         if not self._loaded:
             return
+        self._profile_options()
         values = self._editor_values()
         edits = self.changed_keys(values)
         self.changed_only.setTitle_(f"Changed only ({len(edits | self._pending)})")
@@ -1225,6 +1244,115 @@ class SettingsWindow:
         else:
             self._previous_preview = True
             self._preview(config, "Previous settings except redaction strings")
+
+    def _profile_options(self) -> None:
+        """Rebuild only for changed profile text, including backup previews."""
+        field = self.fields.get("monitoring_profiles")
+        if field is None or field.stringValue() == getattr(self, "_profile_text", None):
+            return
+        self._profile_text = field.stringValue()
+        menu = self.profile_menu
+        while menu.numberOfItems() > 1:
+            menu.removeItemAtIndex_(1)
+        try:
+            groups = monitoring_profiles.parse_profiles(parse_field("list", self._profile_text))
+        except ValueError:
+            menu.setEnabled_(False)
+            return
+        menu.setEnabled_(True)
+        for i, name in enumerate([name for name, _ in groups] + [""]):
+            if i == monitoring_profiles.MAX_PROFILES:
+                break
+            menu.addItemWithTitle_(f"Edit {name}…" if name else "Add profile…")
+            item = menu.lastItem()
+            item.setIdentifier_(f"edit_profile_{i}")
+            item.setTarget_(self._target)
+            item.setAction_("invoke:")
+            ui_style.tip(item, "Choose the name and checks shown together in Overview.")
+
+    def _profile_sheet(self, index: int, *, present: Callable | None = None) -> None:
+        """Stage edits in the form. A sheet keeps the polling run loop active."""
+        import AppKit
+
+        values = self.values()
+        checks = parse_field("list", values.get("service_checks", ""))
+        validate_checks(checks)
+        entries = parse_field("list", values["monitoring_profiles"])
+        groups = monitoring_profiles.parse_profiles(entries)
+        editing = index < len(entries)
+        name, chosen = groups[index] if editing else ("", [])
+        names = dict(monitoring_profiles.DEPENDENCIES)
+        for item in checks:
+            names[item.lower()] = SERVICE_PRESETS.get(item.lower(), (item,))[0]
+        for key in chosen:
+            names.setdefault(key, f"{key} (not selected)")
+
+        alert = AppKit.NSAlert.alloc().init()
+        alert.setMessageText_("Edit monitoring profile" if editing else "New monitoring profile")
+        guidance = (
+            "Choose existing checks to group in Overview. To add an application, select it in "
+            "Settings first. Profiles never turn on checks."
+        )
+        alert.setInformativeText_(guidance)
+        alert.addButtonWithTitle_("Update" if editing else "Add")
+        alert.addButtonWithTitle_("Cancel")
+        if editing:
+            alert.addButtonWithTitle_("Remove profile")
+        columns = 1 if len(names) <= 12 else 2
+        height = ((len(names) + columns - 1) // columns) * 24 + 38
+        width = 340 if columns == 1 else 480
+        view = AppKit.NSView.alloc().initWithFrame_(((0, 0), (width, height)))
+        title = AppKit.NSTextField.alloc().initWithFrame_(((0, height - 25), (width, 24)))
+        title.setStringValue_(name)
+        title.setPlaceholderString_("Profile name, e.g. Work or Gaming")
+        title.setAccessibilityLabel_("Monitoring profile name")
+        ui_style.tip(title, "A unique local name of up to 32 characters.")
+        view.addSubview_(title)
+        buttons = {}
+        for i, (key, label) in enumerate(names.items()):
+            button = AppKit.NSButton.checkboxWithTitle_target_action_(label, None, None)
+            x = (i % columns) * width // columns
+            y = height - 58 - 24 * (i // columns)
+            button.setFrame_(((x, y), (width // columns - 6, 22)))
+            button.setState_(int(key in chosen))
+            button.setAccessibilityLabel_(f"Include {label}")
+            ui_style.tip(button, f"Include {label} in this profile.")
+            view.addSubview_(button)
+            buttons[key] = button
+        if self._store_build and "vpn" not in chosen:
+            buttons["vpn"].setEnabled_(False)
+            ui_style.tip(buttons["vpn"], "VPN detection is unavailable in this edition.")
+        alert.setAccessoryView_(view)
+        alert.window().setInitialFirstResponder_(title)
+
+        def show():
+            if present is None:
+                alert.beginSheetModalForWindow_completionHandler_(self.window, apply)
+            else:
+                present(alert, apply)
+
+        def apply(response):
+            updated = list(entries)
+            if response == AppKit.NSAlertThirdButtonReturn and editing:
+                del updated[index]
+            elif response == AppKit.NSAlertFirstButtonReturn:
+                selected = "+".join(key for key, button in buttons.items() if button.state())
+                updated[index : index + 1] = [f"{title.stringValue().strip()}={selected}"]
+                try:
+                    monitoring_profiles.parse_profiles(updated)
+                except ValueError as exc:
+                    from PyObjCTools.AppHelper import callAfter
+
+                    alert.setInformativeText_(str(exc))
+                    callAfter(show)
+                    return
+            else:
+                return
+            self.fields["monitoring_profiles"].setStringValue_(format_field("list", updated))
+            self._edited("Profile changes staged. Save to apply or Reload to discard.")
+            self._filter(reset=False)
+
+        show()
 
     def _add_display_presets(self, AppKit, document, y):
         from netdnsmonitor.dashboard import _label
@@ -1337,6 +1465,12 @@ class SettingsWindow:
 
     def _handle(self, sender):
         action = str(sender.identifier() or "")
+        if action.startswith("edit_profile_"):
+            try:
+                self._profile_sheet(int(action.removeprefix("edit_profile_")))
+            except ValueError as exc:
+                self.set_status(f"Check the service and profile fields. {exc}")
+            return
         if action in ("settings_search", "changes"):
             self._filter()
             return

@@ -25,6 +25,7 @@ DEFAULT_CONFIG = {
     "profile_label": "",
     "menu_sparkline": False,
     "service_checks": [],
+    "monitoring_profiles": [],
     "service_alerts": False,
     "weekly_reports": True,
     "dns_controls": ["www.apple.com", "www.microsoft.com"],
@@ -365,6 +366,7 @@ LIST_KEYS = (
 # "use the default"; see normalize_config.
 EMPTY_WHEN_NULL = (
     "service_checks",
+    "monitoring_profiles",
     "domains",
     "dns_controls",
     "sensitive_strings",
@@ -613,6 +615,13 @@ def validate_config(config: dict) -> None:
             validate_checks(config["service_checks"])
         except ValueError as exc:
             raise ConfigError("service_checks", f"service_checks: {exc}") from None
+    if config.get("monitoring_profiles", []) != []:
+        from netdnsmonitor.monitoring_profiles import parse_profiles
+
+        try:
+            parse_profiles(config["monitoring_profiles"])
+        except ValueError as exc:
+            raise ConfigError("monitoring_profiles", f"monitoring_profiles: {exc}") from None
     label = config.get("profile_label", "")
     if not isinstance(label, str) or len(label) > 40 or not label.isprintable():
         raise ConfigError(

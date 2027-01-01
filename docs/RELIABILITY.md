@@ -47,6 +47,13 @@ Manual readings appear as diagnostics in history. They cannot initiate
 repairs, change an alert streak or confirm recovery. A missing observation
 means the result is unknown.
 
+An overall DNS pass can hide one failing work site. Compare the individual
+**Name** and **Control** lines for timeouts and unavailable names. A missing
+result appears as *not checked*. Retests use configured names only. Select
+**Diagnostic retest** in History to see the numbered comparison. The numbers
+identify positions in that test, which can change when you edit Settings.
+The preview and PDF both use “to” between the earlier and later results.
+
 **What's wrong?** displays a likely cause with confidence. **Show reasoning**
 lists supporting evidence and limits. **What should I do?** gives a next
 step. **What changed?** includes the recent recap, comparisons and a link
@@ -205,7 +212,15 @@ repair cannot prove which action restored service.
 
 ## During a stall
 
-Choose **I'm having a problem** in the menu or Overview. The marker links
+Choose **I'm having a problem** in the menu or Overview. Choose
+**Working again** to record the end, even if the diagnostic minute has
+already finished. The global shortcut **Control–Option–Command–F** toggles
+the same controls when available. A time you report is a symptom duration.
+Only scheduled observations can establish downtime or confirm recovery.
+A new mark during an existing capture keeps its original sampling deadline.
+Sleep or a change of network leaves the end unconfirmed.
+
+The marker links
 five minutes of available history to the next minute of observations.
 It cannot reconstruct checks missed before you clicked. A read-only
 worker tries the configured address and DNS checks every five seconds.
@@ -239,10 +254,20 @@ and one minute after the marker. The app keeps up to 100 completed or stopped
 windows for up to 30 days, even after high-volume measurements roll off.
 An interruption follows the recorded failure through the next successful
 check or break in evidence. The picker lists up to 100 interruptions and
-100 marked windows, plus up to 100 application incidents. A replay includes
+100 captures, retests and symptom markers combined, plus up to 100
+application incidents. Click a macOS alert to jump to the exact saved
+incident across restarts, even if it has left this list. An expired link
+or an alert without a saved incident cannot select another incident. A replay includes
 up to 8,192 timeline events.
 A network change ends the previous observation with recovery unconfirmed.
 Unidentified readings cannot establish a common path, duration or recovery.
+
+The timeline includes available changes during the preceding five minutes.
+Compare gateway and DNS changes, wake, Wi-Fi roaming, a tunnel route or a
+VPN connection with the first failed check. Times indicate when the app
+observed a change. A nearby change alone cannot establish its cause.
+Radio and VPN readings depend on available performance monitoring data.
+A tunnel by itself does not establish that a VPN is connected.
 
 Use **Preview** and inspect the redacted text before **Export…** or **Save PDF…**.
 This selection exports just one incident. Choosing another incident, typing
@@ -319,7 +344,12 @@ did not retain individual stage times. A redirect, authentication request,
 access denial, paused VPN check and missing observation each have distinct
 labels. Optional application alerts start off. Two consecutive
 failed regular checks trigger a notice and the next regular success
-reports recovery. Gaps or unavailable results reset the streak.
+reports recovery. An intermediate redirect or authentication challenge
+breaks the failure streak but leaves the incident open. A later scheduled
+success reports that the endpoint responded again with recovery time
+uncertain. Gaps, missing readings, a VPN pause, sleep and changes of
+network prevent this follow-up. An endpoint response cannot confirm a
+meeting or sign-in worked.
 
 The same two failures create an application incident even with alerts
 off. **View incident** opens the first active service incident after it
@@ -330,6 +360,19 @@ subsequent scheduled pass in the same continuous sequence confirms
 recovery. Application failures alone add no provider downtime.
 Grouping requires an identified connection, which the App Store edition
 does not provide. Its individual service readings remain available.
+
+### Monitoring profiles
+
+Open **Settings → Application monitoring → Monitoring profiles**. Use
+**Add or edit…** and save a group such as Work with Teams, Microsoft 365,
+DNS and VPN. Each of up to eight profiles shows its members separately.
+A group can reference a disabled endpoint. Enable that check separately
+to collect readings. Profiles leave network trust, probe scheduling and
+repair policies unchanged.
+
+When the connection passes but a service fails or stays unusually slow,
+the menu bar shows an app issue count. Check Overview for the specific
+endpoints and any simultaneous passes.
 
 ### Settings and restart
 

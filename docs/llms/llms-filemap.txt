@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ 4ec0756 dirty
+> Source: repository worktree · remote URL omitted @ 41b30c0 dirty
 <!-- Generated 2027-01-01 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 376 enumerated / 0 deep-read / 376 shallow · partial: census only; no deep cards or executable inventory
+> Census: 384 enumerated / 0 deep-read / 384 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -117,10 +117,12 @@
 - "netdnsmonitor/fleet_server.py" | source | high | shallow. [src: "netdnsmonitor/fleet_server.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/fleet_store.py" | source | high | shallow. [src: "netdnsmonitor/fleet_store.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/forensic_log.py" | source | normal | shallow. [src: "netdnsmonitor/forensic_log.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/freeze_shortcut.py" | source | ordinary | shallow. [src: "netdnsmonitor/freeze_shortcut.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/graphs.py" | source | normal | shallow. [src: "netdnsmonitor/graphs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/headless.py" | source | high | shallow. [src: "netdnsmonitor/headless.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/health_panel.py" | source | high | shallow. [src: "netdnsmonitor/health_panel.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/history.py" | source | normal | shallow. [src: "netdnsmonitor/history.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/incident_evidence.py" | source | ordinary | shallow. [src: "netdnsmonitor/incident_evidence.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/incident_history.py" | source | high | shallow. [src: "netdnsmonitor/incident_history.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/incident_replay.py" | source | ordinary | shallow. [src: "netdnsmonitor/incident_replay.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/incident_timeline.py" | source | high | shallow. [src: "netdnsmonitor/incident_timeline.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -132,9 +134,11 @@
 - "netdnsmonitor/localize.py" | source | normal | shallow. [src: "netdnsmonitor/localize.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/log_watcher.py" | source | high | shallow. [src: "netdnsmonitor/log_watcher.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/mini_window.py" | source | normal | shallow. [src: "netdnsmonitor/mini_window.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/monitoring_profiles.py" | source | ordinary | shallow. [src: "netdnsmonitor/monitoring_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/net_stats.py" | source | normal | shallow. [src: "netdnsmonitor/net_stats.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/network_health.py" | source | high | shallow. [src: "netdnsmonitor/network_health.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/network_profiles.py" | source | high | shallow. [src: "netdnsmonitor/network_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/notification_links.py" | source | ordinary | shallow. [src: "netdnsmonitor/notification_links.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/notifications.py" | source | high | shallow. [src: "netdnsmonitor/notifications.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/observations.py" | source | high | shallow. [src: "netdnsmonitor/observations.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/overview.py" | source | high | shallow. [src: "netdnsmonitor/overview.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -302,10 +306,12 @@
 - "tests/test_flap_gate.py" | test | ordinary | shallow. [src: "tests/test_flap_gate.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_fleet.py" | test | ordinary | shallow. [src: "tests/test_fleet.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_forensic_log.py" | test | ordinary | shallow. [src: "tests/test_forensic_log.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_freeze_shortcut.py" | test | ordinary | shallow. [src: "tests/test_freeze_shortcut.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_graphs.py" | test | ordinary | shallow. [src: "tests/test_graphs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_guided_settings.py" | test | ordinary | shallow. [src: "tests/test_guided_settings.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_health_panel.py" | test | ordinary | shallow. [src: "tests/test_health_panel.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_history.py" | test | ordinary | shallow. [src: "tests/test_history.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_incident_evidence.py" | test | ordinary | shallow. [src: "tests/test_incident_evidence.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_incident_history.py" | test | ordinary | shallow. [src: "tests/test_incident_history.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_incident_timeline.py" | test | ordinary | shallow. [src: "tests/test_incident_timeline.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_indexer_scripts.py" | test | ordinary | shallow. [src: "tests/test_indexer_scripts.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -326,10 +332,12 @@
 - "tests/test_maintenance_resume_tooling.py" | test | high | shallow. [src: "tests/test_maintenance_resume_tooling.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_maintenance_tooling_regressions.py" | test | high | shallow. [src: "tests/test_maintenance_tooling_regressions.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_mini_window.py" | test | ordinary | shallow. [src: "tests/test_mini_window.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_monitoring_profiles.py" | test | ordinary | shallow. [src: "tests/test_monitoring_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_net_stats.py" | test | ordinary | shallow. [src: "tests/test_net_stats.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_network_boundary.py" | test | ordinary | shallow. [src: "tests/test_network_boundary.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_network_health.py" | test | ordinary | shallow. [src: "tests/test_network_health.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_network_profiles.py" | test | ordinary | shallow. [src: "tests/test_network_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_notification_links.py" | test | ordinary | shallow. [src: "tests/test_notification_links.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_notifications.py" | test | ordinary | shallow. [src: "tests/test_notifications.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_overview.py" | test | ordinary | shallow. [src: "tests/test_overview.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_peer_net.py" | test | ordinary | shallow. [src: "tests/test_peer_net.py"#L1] Role and importance are retrieval hints. [asserted]
