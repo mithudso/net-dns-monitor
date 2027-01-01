@@ -56,6 +56,12 @@ control without one. The text lives in `netdnsmonitor/ui_catalog.py`:
 
 ## Settings
 
+Use the display presets to change menu trends and dashboard startup.
+Service checkboxes and custom endpoints share the same saved list.
+Review pending values against the active settings before saving. The
+[restart guidance](RELIABILITY.md#settings-and-restart) depends on
+how the running app was installed.
+
 The Settings window has a minimum width of 700 points. Resizing adjusts the
 scroll area while keeping the notice and bottom controls visible. Each field
 has an accessibility label. `tests/test_settings_window.py` checks the layout

@@ -1,5 +1,9 @@
 # Operations
 
+- [Capture a stall](../RELIABILITY.md#during-a-stall) explains the one-minute worker and recording limits.
+- [Prepare a provider report](../RELIABILITY.md#prepare-a-provider-report) separates network-specific checks from incident search.
+- [Field checks](../TESTING.md#field-checks-for-connection-history) cover upgrades, roaming, sleep, VPN, alerts and failover.
+
 - [External calls](../external-calls.md) inventories effectful boundaries and failure handling.
 - [Fleet reporting](../FLEET.md) documents enrollment, reporting and the separate receiver.
 - [Remediation scripts](../REMEDIATION_SCRIPTS.md) documents script metadata, injected context and editor controls.

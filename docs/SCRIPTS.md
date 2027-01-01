@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3606 tests; the whole decision surface
+python3 -m pytest -q          # 3607 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3606 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3606 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3607 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -880,7 +880,7 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3606 tests collected, with skips reported separately
+python3 -m pytest -q            # 3607 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
@@ -978,9 +978,9 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 12 | `test_query_log.py` |
 | 12 | `test_performance_probe.py` |
 | 12 | `test_maintenance_app_regressions.py` |
+| 12 | `test_incident_timeline.py` |
 | 12 | `test_flap_gate.py` |
 | 11 | `test_report.py` |
-| 11 | `test_incident_timeline.py` |
 | 11 | `test_distribution.py` |
 | 11 | `test_ai_consent.py` |
 | 10 | `test_reliability_jobs.py` |
@@ -1001,7 +1001,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 2 | `test_maintenance_resume_safety.py` |
 | 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3606** | **total** |
+| **3607** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,

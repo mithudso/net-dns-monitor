@@ -185,6 +185,26 @@ def test_provider_preview_requires_one_network_and_excludes_the_hotspot_minute(m
     assert "9876" not in other
 
 
+def test_failed_measurement_read_keeps_incidents_and_blocks_export(mixed):
+    controller = mixed.reliability
+    dashboard = mixed._dashboard
+    dashboard.filters = ("", "day", HOME)
+    controller.handle(mixed, "history_preview")
+    controller.drain(mixed)
+    assert controller.review and dashboard.view["preview"]
+
+    controller.activity.log.path.write_bytes(b"invalid SQLite database")
+    dashboard.filters = ("", "day")
+    controller.handle(mixed, "history_preview")
+    controller.drain(mixed)
+    assert "Private hotspot episode" in dashboard.view["history"]
+    assert "Measurement history unavailable" in dashboard.view["history_status"]
+    assert dashboard.view["preview"] is None and controller.review is None
+    for action in ("history_export", "export_pdf"):
+        controller.handle(mixed, action)
+    assert not controller.running
+
+
 def test_network_switch_blocks_export_and_discards_pending_preview(mixed):
     controller = mixed.reliability
     dashboard = mixed._dashboard

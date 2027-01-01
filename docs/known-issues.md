@@ -173,8 +173,9 @@ Measured, reproducible, and currently unfixed.
 - **A slow diagnosis can delay the next poll.** The timer skips an interval
   if the prior worker or its UI delivery is still outstanding. In particular,
   the Anthropic SDK's request timeout does not bound the resolver lookup.
-  The independent heartbeat and UI timers continue, but the age of the most
-  recent completed check matters. A modal credentials dialog can also pause
+  The independent heartbeat and extra read-only checks can still run.
+  Extra results supply timeline evidence only. They cannot establish
+  downtime or authorize a repair. A modal credentials dialog can also pause
   timer delivery.
 - **The cause can remain undetermined.** A peer can answer on the LAN yet
   report no external reading. When fresh peers disagree or have no usable
@@ -183,7 +184,7 @@ Measured, reproducible, and currently unfixed.
   compatibility and gives low-confidence evidence. Require authentication
   and configure the same private key on each trusted Mac for signed discovery.
 - **History has gaps.** Episode spans can include time the monitor missed.
-  The [provider report](RELIABILITY.md#trend-warnings-and-reports) counts
+  The [provider report](RELIABILITY.md#prepare-a-provider-report) counts
   downtime only between eligible readings on the same connection. Changing
   the incident search leaves those measurements unchanged. Sleep, long gaps
   and unconfirmed failures give no evidence of downtime.

@@ -46,6 +46,12 @@ dashboard jobs have separate workers so those paths can still report while a
 diagnosis is pending. See [known issues](known-issues.md) for the remaining
 limits on a slow poll.
 
+A delayed poll or explicit stall marker can start a read-only worker
+through `Capture`. Only one supplemental connection check runs at once.
+Results return through a bounded queue. The timer discards stale readings
+and checks the sleep generation and available network identity. Supplemental
+checks never enter the incident state machine or advance regular alerts.
+
 ## Module map — the incident core
 
 This map follows the actual imports (`grep -n '^from netdnsmonitor'
@@ -270,6 +276,15 @@ days. Overlapping intervals count once within the selected period. Unobserved
 time cannot support an uptime percentage. The export contains only fixed
 labels, parsed times and measured values. Search changes invalidate a preview.
 Export writes the reviewed text locally and sends nothing.
+
+`Activity` queues measurements and timeline events for serialized SQLite
+writes. Service samples supply response charts and transitions. Regular
+connection samples supply measured downtime and trend outcomes.
+`network_health` compares adjacent weeks, groups checks by connection
+and correlates problems with available radio measurements. A weekly
+snapshot can include local labels. Provider previews use a separate
+measurement query. A selected network excludes other identities and
+unattributed episodes. Changing scope clears the text and PDF approval.
 
 **Explanations.** `insights.py` compares retained incidents from the past
 month on demand. A direct user can select an installed Ollama model for an

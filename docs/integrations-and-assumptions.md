@@ -99,7 +99,7 @@ see `docs/known-issues.md`.
 | Credentials | Environment first, then Keychain. The shell's exports reach the process. | Environment first, then Keychain. Under the LaunchAgent the plist sets only `LANG`, and no script runs `launchctl setenv`, so exported shell variables do not reach the app; save keys in the Keychain from the Credentials menu. UNVERIFIED: whether `open -n` from `start.sh` passes the shell's exports. | Keychain in practice: LaunchServices gives no shell environment. The missing-key text points at the Credentials menu. |
 | Claude consent | Not asked; setting a key is the opt-in | Not asked | Required; stored in `ai-consent.json` |
 | Sandbox and entitlements | None | None | `com.apple.security.app-sandbox`, `network.client`, `network.server` (`packaging/appstore/entitlements.plist`); helpers get `app-sandbox` and `inherit` |
-| Bundle identifier | None | `com.net-dns-monitor.app` (`setup.py`) | `NETDNS_BUNDLE_ID`, passed by `build_appstore.py` |
+| Bundle identifier | None | Checkout builds use `com.net-dns-monitor.app`. Direct images use `com.net-dns-monitor.free` or `com.net-dns-monitor.direct`. | `NETDNS_BUNDLE_ID`, passed by `build_appstore.py` |
 | stderr | The terminal | `~/Library/Logs/net-dns-monitor.launchd.log` (supervised) or `<checkout>/net-dns-monitor.log` (`start.sh`) | UNVERIFIED |
 | Start at Login item | Writes `com.netdnsmonitor.plist` running `sys.executable -m netdnsmonitor.app` with `WorkingDirectory` set to the checkout | Writes `com.netdnsmonitor.plist` running the bundle executable | Not offered; System Settings > General > Login Items |
 
@@ -129,5 +129,7 @@ broadcast, Local Network permission or launchd-loaded operation between Macs.
 
 Editable remediation scripts execute through an injected context. Public settings
 and script metadata validation live in `config.py` and `remediation_scripts.py`.
-The menu-bar incident pipeline still runs synchronously; the existing deferred
-architecture decision preserves anti-flap edge ownership and report ordering.
+One background incident worker owns the anti-flap decision. It queues
+incident onset and completion in order for the UI. Independent read-only
+observations can continue during a delayed poll or user-marked stall.
+See [the worker boundaries](ARCHITECTURE.md) and [timing limits](known-issues.md#interpretation-and-timing-limits).

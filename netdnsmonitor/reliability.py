@@ -301,6 +301,7 @@ class ReliabilityController:
                     "Incident search spans all networks. Preview includes only the selected network's measurements."
                 )
                 data["preview"] = ""
+            preview_blocked = False
             if preview and (scope or data["preview"] or not filters[0].strip()):
                 try:
                     days = {"day": 1, "week": 7, "month": 30}[filters[1]]
@@ -317,9 +318,10 @@ class ReliabilityController:
                                 rows, end, days, network=scope
                             )
                         else:
+                            preview_blocked = True
                             data["history_status"] = "No readings on this network in either period."
                     elif len(identities) > 1:
-                        data["preview"] = ""
+                        preview_blocked = True
                         data["history_status"] = (
                             "Choose one network above the timeline before preparing a provider report."
                         )
@@ -339,8 +341,12 @@ class ReliabilityController:
                             )
                         )
                 except Exception:  # noqa: BLE001 - never export an unverified scope
-                    data["preview"] = ""
+                    preview_blocked = True
                     data["history_status"] += " · Measurement history unavailable"
+            if preview_blocked:
+                data["preview"] = ""
+            elif preview and not data["preview"]:
+                data["history_status"] = "No matching incidents to export."
             return data
 
         return read
@@ -512,14 +518,9 @@ class ReliabilityController:
                 }
                 if not error:
                     data.update(history=result["history"], history_status=result["history_status"])
-                    if preview:
-                        if result["preview"]:
-                            data["preview"] = result["preview"]
-                            self.review = (filters, result["preview"])
-                        elif len(filters) == 2 and not result["history_status"].startswith(
-                            "Choose one network"
-                        ):
-                            data["history_status"] = "No matching incidents to export."
+                    if preview and result["preview"]:
+                        data["preview"] = result["preview"]
+                        self.review = (filters, result["preview"])
                 app._dashboard.set_overview(data)
             elif error:
                 if name == "setup":

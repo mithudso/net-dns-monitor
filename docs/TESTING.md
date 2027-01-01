@@ -1,6 +1,6 @@
 # Testing
 
-The application suite collects 3606 tests offline. The default pytest run
+The application suite collects 3607 tests offline. The default pytest run
 covers `tests/`. DevSearch and the storefront have separate CI checks.
 
 ```bash

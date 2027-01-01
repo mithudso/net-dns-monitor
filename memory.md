@@ -837,10 +837,18 @@ and alert logic changed after synthetic boundary tests. Corrected mixed
 counterexamples passed on the revised sources. Full per-file review,
 semantic checks and real field validation remain incomplete.
 
-Ruff, documentation collection, 3,605 app tests, 70 DevSearch tests and
-10 storefront tests passed. One optional LaunchAgent comparison skipped.
-Test image upgrades preserved state in both direct editions. The Store
-build passed packaging checks. Real-device scenarios are in the testing guide.
+The repo-bootstrapper ran on fe3ab8f after the optimizer passes. Two
+scaffolds matched. The audit corrected stale guidance and a misleading
+no-match message on an unreadable measurement database. The final
+regression keeps the incident list, clears the preview and blocks export.
+See docs/repo-bootstrap-audit-2026-12-31-1.3.md for coverage and limits.
 
-Next run the repository bootstrapper on this implementation, then validate
-and deliver through CI. Production downloads and the Store release stay separate.
+Ruff, documentation collection, 3,606 app tests, 70 DevSearch tests and
+10 storefront tests passed. One optional LaunchAgent comparison skipped.
+Rebuilt both direct editions and repeated private test upgrades from 1.2.
+Both preserved settings and readings. The Store test build passed packaging
+checks. Use the testing guide for the remaining physical-device scenarios.
+
+Verify the pull request checks and the tree on the default branch after
+merge. Production downloads, signing, policy publication and Store submission
+remain separate release work.
