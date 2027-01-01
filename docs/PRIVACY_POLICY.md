@@ -24,9 +24,8 @@ The app does not send diagnostic reports to the publisher. Direct downloads
 can contact the publisher’s website for updates as described below.
 
 Data leaves your Mac only in the cases below. The connectivity checks happen
-with the default settings. The announcement to nearby copies of the app is on
-by default in the direct download and off by default in the Mac App Store
-edition. The other transfers require you to enable or request them.
+with the default settings. Nearby announcements start off in both editions. Direct
+downloads also require trust for the current connection. The other transfers require you to enable or request them.
 
 ## What stays on your Mac
 
@@ -65,10 +64,18 @@ connection reveals, such as your public IP address.
 ## Local connection history and optional services
 
 The connection timeline keeps timestamps, measured status, latency, loss,
-available Wi-Fi signal and DNS timings, counts of peers that reported access,
+available Wi-Fi signal, noise, channel load, roaming and DNS timings,
+counts of peers that reported access,
 and short event labels. It uses an owner-only local database beside your
 history. Hourly cleanup keeps up to 61 days and at most 180,000 rows at
-cleanup. No service names, lookup targets or raw logs enter this database.
+cleanup. An additional event table stores up to 30 days or 400,000 entries
+at cleanup. It records capture markers, outcomes, timings and a hash
+of each configured service destination. Someone with the database could
+match a known address against its hash. The table omits the address itself
+and raw logs. Weekly summaries can include local network labels. They
+remain on this Mac and expire after 61 days as new reports are saved.
+Extra checks during slow diagnosis or a requested one-minute capture
+use the same configured destinations. They can increase request frequency.
 Historical comparisons and warnings use these local readings. A PDF
 includes the summary reviewed in Preview and stays local until you share it.
 

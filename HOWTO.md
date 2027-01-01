@@ -78,6 +78,8 @@ limits, see [connection monitoring and recovery](docs/RELIABILITY.md).
 | `control_domain` | `"api.anthropic.com"` | prober | DNS reference checked even when Claude diagnosis is off. If set to `null`, keep a name in `domains` or `dns_controls`. |
 | `dns_controls` | `["www.apple.com", "www.microsoft.com"]` | prober | Up to eight additional references. Older files that specify `domains` or `control_domain` alone retain their list. |
 | `service_checks` | `[]` | service monitoring | Optional service checks. A service failure alone does not open a connectivity incident. |
+| `service_alerts` | `false` | service monitoring | Alert after two regular failures and on recovery. Extra capture checks leave alert counts unchanged. Applies on reload. |
+| `weekly_reports` | `true` | History → Weekly | Refresh local summaries. Turning this off stops future reports on reload. |
 | `recovery_mode` | `"observe"` | recovery | Choose `observe`, `assist`, `automatic` or `resilient`. Older files with failover enabled and no mode use `resilient`. |
 | `recovery_notifications` | `true` | recovery | Allow notifications when the connection recovers. |
 | `poll_interval_seconds` | `30` | main loop | How often the connectivity probe runs |

@@ -1,6 +1,6 @@
 # Testing
 
-The application suite collects 3537 tests offline. The default pytest run
+The application suite collects 3607 tests offline. The default pytest run
 covers `tests/`. DevSearch and the storefront have separate CI checks.
 
 ```bash
@@ -223,3 +223,24 @@ default callables. Autouse fixtures alone run too late for imported default
 arguments and can end before a delayed worker. The fresh-process sentinel
 regression loads shared setup with synthetic inherited credentials and denies
 native credential/notification bundle access; no real item or banner is used.
+
+## Field checks for connection history
+
+Use a test Mac with local access, working rollback and permission to
+interrupt both test links. Keep outbound integrations off. Record the
+build, edition, OS, start and end times, observed results and any gap
+for each case. Keep raw logs and identifying details on the test Mac.
+
+| Case | Exercise | Evidence for a pass |
+|---|---|---|
+| Direct upgrade | Open a previous build, choose settings and collect readings. Upgrade Free and Premium separately. | Verify the running build number and edition, retained settings and checks. Restart and confirm one menu item. |
+| Store | Launch the sandbox build on the oldest supported macOS and a current Mac. | The app saves and reopens local history. Privileged recovery stays absent. |
+| Roaming | Mark a stall, move between access points, then change to a hotspot. | Record the actual radio observations or their absence. A known connection change stops capture. The home report excludes hotspot downtime. |
+| Sleep | Sleep during capture and wake on a different link. | History shows a gap and a fresh poll. Sleep and missing checks add no downtime. No pending repair runs on the new link. |
+| VPN | Compare a public service and a permitted private test endpoint before, during and after VPN use. | Private checks stay paused without confirmed VPN evidence. Ambiguous network identity grants no trust. |
+| Notifications | Opt in, fail two regular checks on a controlled endpoint, then restore it. Repeat with alerts off. | One failure notice and one recovery appear only when enabled. Capture alone never generates either. |
+| Failover | On an isolated direct Premium installation, record service order, test the selected backup, then restore and verify the original order. | Compare the actual service order before and after both actions. Every service remains present once. Stop if any read-back differs. |
+
+Offline equivalents exercise the coordinator, simulated clock, scoped
+exports and native controls. Record live cases separately so a passing
+fixture cannot be mistaken for evidence from a device.

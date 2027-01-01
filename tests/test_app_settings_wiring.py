@@ -15,7 +15,7 @@ from netdnsmonitor import app as app_module
 from netdnsmonitor import distribution
 from netdnsmonitor.app import NetDnsMonitorApp
 from netdnsmonitor.config import ConfigError
-from netdnsmonitor.settings_window import SERVICE_RESTART_HINT, STORE_RESTART_HINT
+from netdnsmonitor.settings_window import STORE_RESTART_HINT
 
 STORE = distribution.detect({"NETDNS_DISTRIBUTION": "appstore"})
 DIRECT = distribution.detect({})
@@ -182,7 +182,10 @@ def test_opening_settings_on_an_unreadable_file_says_why(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     ("capabilities", "hint", "absent"),
-    [(STORE, STORE_RESTART_HINT, "net-dns-monitor-service"), (DIRECT, SERVICE_RESTART_HINT, None)],
+    [
+        (STORE, STORE_RESTART_HINT, "net-dns-monitor-service"),
+        (DIRECT, STORE_RESTART_HINT, "net-dns-monitor-service"),
+    ],
 )
 def test_the_restart_note_names_the_restart_this_build_has(tmp_path, capabilities, hint, absent):
     """The store build ships no service script: its note named a command that
@@ -214,11 +217,13 @@ def test_the_store_builds_settings_window_names_its_own_file_and_restart(tmp_pat
     assert options == {
         "config_path_display": app.config_path,
         "restart_hint": STORE_RESTART_HINT,
+        "running_config": app.config,
+        "store_build": True,
         "hidden_keys": app.hidden_setting_keys(),
     }
 
 
-def test_the_direct_builds_settings_window_keeps_its_defaults(tmp_path, monkeypatch):
+def test_standalone_window_uses_actual_file_and_quit_guidance(tmp_path, monkeypatch):
     monkeypatch.setattr("netdnsmonitor.app.SettingsWindow", FakeSettingsWindow)
     app = build_app(tmp_path, capabilities=DIRECT)
 
@@ -227,7 +232,12 @@ def test_the_direct_builds_settings_window_keeps_its_defaults(tmp_path, monkeypa
     options = dict(app._settings.options)
     assert options.pop("app_options")
     assert options.pop("on_app_action") == app.handle_settings_action
-    assert options == {}
+    assert options == {
+        "config_path_display": app.config_path,
+        "restart_hint": STORE_RESTART_HINT,
+        "running_config": app.config,
+        "store_build": False,
+    }
 
 
 # --- main() on a config the app refuses ---------------------------------------

@@ -825,3 +825,29 @@ Used by activity, app. Entry points include `recap`, `compare`, `sparkline`. Cov
 Runs opt-in bounded DNS, TCP, TLS and HTTP checks on workers. Network functions are injectable.
 
 Used by activity, config. Entry points include `ServiceMonitor`, `validate_checks`, `vpn_guidance`. Covered by `tests/test_service_monitor.py`.
+
+## Incident review in 1.3
+
+### `netdnsmonitor/capture.py`
+
+Keeps one read-only check in flight while diagnosis is busy or a one-minute capture is active.
+
+Used by app. Entry points include `Capture`, `LimitedResolver`. Covered by `tests/test_capture.py`.
+
+### `netdnsmonitor/health_panel.py`
+
+Links timeline navigation, response charts and weekly reports to the selected local network.
+
+Used by overview. Entry points include `HealthPanel`, `scoped_rows`. Covered by `tests/test_health_panel.py`.
+
+### `netdnsmonitor/incident_timeline.py`
+
+Persists service transitions, diagnostic observations and weekly snapshots in the private history database.
+
+Used by activity. Entry points include `Timeline`, `Event`, `weekly_snapshot`. Covered by `tests/test_incident_timeline.py`.
+
+### `netdnsmonitor/network_health.py`
+
+Compares reliability across networks, scores warnings and suggests Wi-Fi checks from observed conditions.
+
+Used by activity. Entry points include `weekly_report`, `warning_summary`, `wifi_advice`. Covered by `tests/test_network_health.py`.

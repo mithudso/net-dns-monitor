@@ -794,7 +794,7 @@ class DashboardWindow:
         """Apply a partial, main-thread update without resetting the active page."""
         self.pages.set_overview(data)
 
-    def history_filters(self) -> tuple[str, str]:
+    def history_filters(self) -> tuple[str, str] | tuple[str, str, str]:
         return self.pages.history_filters()
 
     def show(self, activate: bool = True):

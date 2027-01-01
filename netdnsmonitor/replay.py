@@ -19,8 +19,8 @@ def _span(values, key, unit):
     return f"{min(points):g}–{max(points):g}{unit}"
 
 
-def recap(rows, heartbeats, now, *, service="", notice="", verdict=None):
-    start = now - 300
+def recap(rows, heartbeats, now, *, service="", notice="", verdict=None, start=None):
+    start = now - 300 if start is None else start
     checks = [r for r in rows if start <= r["at"] <= now]
     beats = []
     for beat in heartbeats:
@@ -30,7 +30,7 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None):
             continue
         if start <= at <= now:
             beats.append(beat)
-    if not checks and not beats:
+    if not checks and not beats and not service:
         return (
             "No observations in the last five minutes. Run Check setup to see current reachability."
         )
@@ -59,6 +59,15 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None):
     elif any(r["status"] in ("sleep", "unknown") for r in checks) or not checks:
         title = "The monitor has incomplete readings."
         action = "Review gaps and run Check setup."
+    elif service and "Responding again" in service:
+        title = "A service failed and later responded. Review the timeline for current status."
+        action = "Compare the timestamps with the stall you experienced."
+    elif service and ("Stall" in service or "Background check" in service) and not notice:
+        title = "Additional checks recorded. These do not confirm an outage."
+        action = "Open History to inspect the sequence."
+    elif any(r["status"] == "degraded" for r in checks):
+        title = "Some names failed while other DNS checks passed."
+        action = "Compare the affected names with another resolver."
     elif service or notice:
         title = "The wider connection responded. A specific check needs attention."
         action = "Compare the affected service with another site."
@@ -74,6 +83,16 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None):
         if value := _span(rows_for_metric, key, unit):
             evidence.append(f"{label} {value}")
     events = [r["event"] for r in checks if r.get("event")]
+    for i, row in enumerate(checks):
+        if row["status"] == "degraded" and (i == 0 or checks[i - 1]["status"] != "degraded"):
+            events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Individual names failed")
+        if (
+            i
+            and checks[i - 1]["status"] in (*INTERRUPTED, "degraded")
+            and row["status"] == "healthy"
+            and row.get("network") == checks[i - 1].get("network")
+        ):
+            events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Checks passed again")
     confidence = "Cause unconfirmed"
     if verdict and (net or ping_only):
         confidence = f"Peer evidence · {verdict['confidence']} confidence · {verdict['summary']}"
@@ -82,7 +101,8 @@ def recap(rows, heartbeats, now, *, service="", notice="", verdict=None):
             None,
             [
                 title,
-                f"Last 5 min · {len(checks)} observations · {len(beats)} heartbeats",
+                ("Last 5 min" if now - start <= 300 else "5 min before marker and capture")
+                + f" · {len(checks)} observations · {len(beats)} heartbeats",
                 " · ".join(evidence),
                 *events[-3:],
                 notice,

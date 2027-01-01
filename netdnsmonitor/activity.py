@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections import deque
 
+from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
 from netdnsmonitor import replay
 from netdnsmonitor.service_monitor import ServiceMonitor, vpn_guidance
@@ -58,6 +59,18 @@ def repair_event(report):
 class Activity:
     def __init__(self, directory):
         self.log = obs.Log(directory / "connection-checks.sqlite3")
+        self.timeline = timeline.Timeline(self.log)
+        self.aliases = {}
+        self.labels = {}
+        self.insights = {}
+        self.last_scope = None
+        self.weekly = ""
+        self.comparison = ""
+        self.service_stats = {}
+        self.service_refresh = 0
+        self.service_revision = 0
+        self.service_refresh_pending = False
+        self.capture_start = None
         self.recent = deque(maxlen=3600)
         self.waiting = deque(maxlen=512)
         self.archive = []
@@ -98,6 +111,7 @@ class Activity:
             )
 
     def power(self, app, wake, now):
+        self.timeline.streaks.clear()
         self.awake = wake
         app.state_machine.interrupt_observations()
         self.latest_action = ""
@@ -116,7 +130,9 @@ class Activity:
             app.schedule_poll()
 
     def add(self, app, row):
-        tail = list(self.recent)[-3:]
+        tail = list(self.recent)[-512:]
+        if row.get("cadence"):
+            row["tracking"] = int(bool(app.config.get("performance_enabled")))
         row["risk"] = obs.risk_signal([*tail, row]) if app.config.get("performance_enabled") else ""
         self.recent.append(row)
         self.waiting.append(row)
@@ -133,23 +149,101 @@ class Activity:
         self.comparisons = replay.compare(self._chart)
 
     def flush(self, app):
-        if not self.waiting or "record" in app.reliability.running:
+        if (not self.waiting and not self.timeline.waiting) or "record" in app.reliability.running:
             return
         batch = list(self.waiting)
+        events = list(self.timeline.waiting)
         now = time.time()
         reload = now >= self.reload_at
+        profile = _profile(app)
+        network = _identity(app)
+        known = dict(getattr(profile, "labels", {}) or {})
+        if network and getattr(profile, "profile", None):
+            known[network] = profile.profile.get("label") or known.get(network, "")
+        enabled = app.config.get("weekly_reports", True)
 
         def write():
             self.log.append(batch)
-            if reload:
-                rows = self.log.read(now)
-                return obs.compact(rows, now), obs.track_record(rows)
-            return None
+            saved = self.timeline.save(events, now, reload=reload)
+            if not reload:
+                return None
+            from netdnsmonitor import network_health as health
 
-        if app.reliability._start("record", write):
+            retained = self.log.read(now, 60)
+            labels = timeline.names(retained, known)
+            rows = [r for r in retained if now - r["at"] <= 30 * obs.DAY]
+            week = ""
+            if enabled and rows:
+                week = health.weekly_report(rows, now, labels=labels)
+                week = timeline.weekly_snapshot(self.log, now, week)
+            advice = health.wifi_advice(rows, network) if network else ""
+            warnings = health.warning_summary(rows, network) if network else ""
+            return (
+                obs.compact(rows, now),
+                obs.track_record(rows),
+                saved,
+                labels,
+                week,
+                health.compare_networks(rows, now, labels=labels),
+                network,
+                advice,
+                warnings,
+            )
+
+        if app.reliability._start("record", write, bool(events)):
             self.waiting.clear()
+            self.timeline.waiting.clear()
             if reload:
                 self.reload_at = now + 600
+
+    def settings_changed(self, app):
+        self.generation += 1
+        self.timeline.streaks.clear()
+        self.recap = self.forecast = self.service_note = ""
+        self.services = []
+        self.service_key = None
+        self.service_at = self.reload_at = 0
+        self.service_revision += 1
+        self.aliases = timeline.service_ids(app.config.get("service_checks", []))
+        self.service_stats = {}
+        self.service_refresh += 1
+        self.weekly = ""
+        self.insights.clear()
+        if getattr(getattr(app, "_dashboard", None), "current_page", None) == "history":
+            self.load_services(app, self.last_scope)
+
+    def load_services(self, app, scope):
+        aliases = timeline.service_ids(app.config.get("service_checks", []))
+        self.aliases = aliases
+        if self.last_scope != scope:
+            self.service_stats = {}
+        self.last_scope = scope
+        self.service_refresh += 1
+        if not aliases:
+            self.service_stats = {}
+            return
+        generation = self.service_refresh
+
+        def read():
+            return self.timeline.service_stats(time.time(), scope, aliases)
+
+        if not app.reliability._start("service_stats", read, generation):
+            self.service_refresh_pending = True
+
+    def capture(self, app, at, probe, event, cadence):
+        """Diagnostic samples share neither the incident gate nor the downtime clock."""
+        if not self.awake or at < self.last_wake:
+            return
+        self.timeline.add(timeline.observer_event(at, _identity(app), probe, event))
+        self.flush(app)
+        if event == "Stall marked":
+            self.capture_start = at
+        elif event == "Stall capture":
+            self._services(app, probe or {}, extra=True)
+        if event in ("Stall marked", "Capture complete", "Capture stopped"):
+            self.explain(app, marker=self.capture_start)
+            if event != "Stall marked":
+                self.capture_start = None
 
     def complete(self, app, name, result, meta, error):
         if name == "power":
@@ -161,17 +255,67 @@ class Activity:
                 )
                 self.reload_at = 0
             elif result:
-                self.archive, self.scores = result
+                (
+                    self.archive,
+                    self.scores,
+                    saved,
+                    self.labels,
+                    self.weekly,
+                    self.comparison,
+                    scope,
+                    advice,
+                    warnings,
+                ) = result
+                self.insights = {scope: (advice, warnings)}
+                self.timeline.restore(saved)
                 self._refresh_chart(time.time())
             self.flush(app)
+            if (
+                meta
+                and not error
+                and getattr(getattr(app, "_dashboard", None), "current_page", None) == "history"
+            ):
+                self.load_services(app, self.last_scope)
+        elif name == "service_stats":
+            if meta == self.service_refresh:
+                self.service_stats = result or {}
+                self.service_revision += 1
+                if error:
+                    app.reliability.message = "Application history unavailable."
+            if getattr(self, "service_refresh_pending", False):
+                self.service_refresh_pending = False
+                self.load_services(app, self.last_scope)
         elif name == "services":
-            if meta != (self.generation, _identity(app)) or not _can_sample(app):
+            items = tuple(app.config.get("service_checks", []))
+            if (
+                meta[:2] != (self.generation, _identity(app))
+                or (len(meta) > 2 and meta[2] != items)
+                or not _can_sample(app)
+            ):
                 return True
+            extra = len(meta) > 3 and meta[3]
+            if error and not extra:
+                self.timeline.streaks.clear()
             self.services, self.service_note = (
                 ([], "Service checks unavailable.") if error else result
             )
             self.service_at = time.time()
             self.service_key = meta[1]
+            aliases = timeline.service_ids(app.config.get("service_checks", []))
+            if aliases != self.aliases:
+                self.timeline.streaks.clear()
+            self.aliases = aliases
+            notices = self.timeline.samples(
+                self.service_at,
+                meta[1],
+                aliases,
+                self.services,
+                app.config["poll_interval_seconds"],
+                extra=extra,
+            )
+            self.flush(app)
+            if app.config.get("service_alerts") and notices:
+                app._notify("Application health", " ".join(notices))
         else:
             return False
         return True
@@ -189,8 +333,16 @@ class Activity:
                 for p in app.peer_registry.localization_view(fresh_seconds=15)
                 if p["answered"] and p.get("external_reachable") is True
             )
+        if getattr(app.reliability, "performance_key", network) != network:
+            app.reliability.performance = {}
+            app.reliability.performance_at = 0
         metrics = app.reliability.performance.get("metrics", {})
-        if time.time() - app.reliability.performance_at > 2 * cfg["poll_interval_seconds"]:
+        if (
+            not cfg.get("performance_enabled")
+            or not 0
+            <= time.time() - app.reliability.performance_at
+            <= 2 * cfg["poll_interval_seconds"]
+        ):
             metrics = {}
         row = obs.reading(
             now,
@@ -209,7 +361,11 @@ class Activity:
                 row["event"] = row["event"] or "Network changed"
             self.services = []
             self.service_note = ""
+            self.timeline.streaks.clear()
+            self.reload_at = 0
             self.generation += 1
+            self.notified.clear()
+            self.recap = ""
         if metrics.get("roamed"):
             row["event"] = row["event"] or "Wi-Fi access point changed"
         self.add(app, row)
@@ -219,17 +375,28 @@ class Activity:
             if now - self.notified.get(key, 0) >= obs.HORIZON:
                 app._notify("Connection trend", self.forecast)
                 self.notified[key] = now
+        self._services(app, probe)
+
+    def _services(self, app, probe, *, extra=False):
+        cfg = app.config
+        network = _identity(app)
         items = list(cfg.get("service_checks", []))
         if items and _can_sample(app):
+            generation = self.generation
 
             def sample():
-                if network != _identity(app) or not _can_sample(app):
+                if (
+                    generation != self.generation
+                    or network != _identity(app)
+                    or items != app.config.get("service_checks")
+                    or not _can_sample(app)
+                ):
                     return [], "Checks paused on this network."
                 return assess_services(
                     self.service_monitor, items, network, app.capabilities.is_app_store, probe
                 )
 
-            app.reliability._start("services", sample, (self.generation, network))
+            app.reliability._start("services", sample, (generation, network, tuple(items), extra))
         else:
             self.services = []
             self.service_note = (
@@ -251,13 +418,22 @@ class Activity:
             filter(None, [self.service_note, *(r["summary"] for r in self.services)])
         )
 
-    def explain(self, app):
+    def explain(self, app, *, marker=None):
         now = time.time()
-        rows = [r for r in self._chart if now - r["at"] <= 300]
-        beats = list(app.history.samples)[-300:]
+        start = (marker if marker is not None else now) - 300
+        rows = [r for r in self._chart if start <= r["at"] <= now]
+        beats = list(app.history.samples)[-360:]
         profile = _identity(app)
-        details = ""
-        if profile == self.service_key and _can_sample(app) and now - self.service_at <= 300:
+        aliases = (
+            timeline.service_ids(app.config.get("service_checks", [])) if _can_sample(app) else {}
+        )
+        details = self.timeline.recap(now, profile, aliases, start=start)
+        if (
+            not details
+            and profile == self.service_key
+            and _can_sample(app)
+            and now - self.service_at <= 300
+        ):
             details = "\n".join(
                 filter(
                     None,
@@ -271,13 +447,13 @@ class Activity:
         if app._last_poll_at and 0 <= now - app._last_poll_at <= 300:
             notice = (getattr(app.state_machine, "last_probe", None) or {}).get("dns_notice", "")
         self.recap = replay.recap(
-            rows, beats, now, service=details, notice=notice, verdict=app.fault_verdict
+            rows, beats, now, service=details, notice=notice, verdict=app.fault_verdict, start=start
         )
         if hasattr(app._dashboard, "select_overview"):
             app._dashboard.select_overview()
 
     def present(self, app, data, actions, policy):
-        actions += ["what_happened", "export_pdf"]
+        actions += ["what_happened", "export_pdf", "mark_stall"]
         profile = _profile(app)
         profile_text = profile.summary() if profile else ""
         if profile and not app.capabilities.is_app_store:
@@ -296,12 +472,33 @@ class Activity:
         link = f"{signal:g} dBm" if signal is not None else "No radio reading"
         data["network"].insert(1, ("Wi-Fi / link", link))
         data["network"].append(("Applications", application))
+        advice, warnings = self.insights.get(_identity(app), ("", ""))
+        if app.config.get("performance_enabled"):
+            data["details"] = "\n".join(filter(None, (advice, warnings, data.get("details", ""))))
+        status = getattr(app, "_capture", None)
+        capture = status.status() if status else ""
+        aliases = timeline.service_ids(app.config.get("service_checks", []))
         data.update(
+            review_data=dict(
+                labels=self.labels,
+                current=_identity(app),
+                events=list(self.timeline.recent),
+                revision=(self.revision, self.timeline.revision, self.service_revision),
+                aliases=aliases,
+                stats=self.service_stats,
+                stat_scope=self.last_scope,
+                comparison=self.comparison,
+                weekly=self.weekly if app.config.get("weekly_reports", True) else "",
+                alerts=app.config.get("service_alerts", False),
+                current_health="\n".join(filter(None, ("Current network", warnings, advice)))
+                if app.config.get("performance_enabled")
+                else "",
+            ),
             samples=self._chart,
             sample_revision=self.revision,
             forecast=self.forecast,
             comparisons=self.comparisons,
-            recap=self.recap,
+            recap="\n".join(filter(None, (capture, self.recap))),
             services=services,
             profile_status=profile_text,
         )

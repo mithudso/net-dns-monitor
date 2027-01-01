@@ -206,8 +206,12 @@ package is a normal unavailable offer and does not itself imply a service error.
 The desktop monitor stores `connection-checks.sqlite3` beside the configured
 history file. When a batch fails, the dashboard warns that coverage may be
 incomplete and schedules a reload on a later batch. The failed batch can be
-lost. A comparison read failure still allows the incident list to appear.
-Keep these files private. Use the reviewed [provider summary](RELIABILITY.md#trend-warnings-and-reports)
+lost. A comparison read failure preserves the incident list and withholds
+the export preview. The event table contains service hashes and timings.
+The weekly summaries can include local network labels. The
+[retention guide](caching-and-optimization.md#connection-measurements)
+describes each limit. Keep these files private.
+Use the reviewed [provider summary](RELIABILITY.md#prepare-a-provider-report)
 to share selected measurements.
 
 Direct builds store network choices in `network-profiles.json` and repair

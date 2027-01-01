@@ -10,7 +10,7 @@ Net DNS Monitor is a macOS menu-bar application with a command-line interface, a
 - [Developer search](../MCP.md) separates the checkout index and the workspace service.
 - [Storefront](../../storefront/README.md) covers direct packages and checkout.
 - [Connection guide](../RELIABILITY.md) covers setup, network trust, the five-minute recap and reviewed PDF export.
-- [Maintenance audit](../repo-bootstrap-audit-2026-12-31.md) records verification and gaps.
+- [Maintenance audit](../repo-bootstrap-audit-2026-12-31-1.3.md) records verification and gaps.
 
 When a command or boundary changes, update the authoritative guide first,
 then check the links here and in the topic pages.

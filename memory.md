@@ -818,3 +818,37 @@ builds. The signed 1.1 artifacts and production services were unchanged.
 Deliver through the pull request checks and verify the merged tree.
 Before distribution, verify Finder installation and upgrade, roaming,
 VoiceOver, notifications and real network behavior on test hardware.
+
+## v44 - 2026-12-31 - Incident timeline and network health
+
+Delta: 1
+
+Direct 1.3 (4) started at e6d8afe. The incident timeline retains transient
+timeouts and recoveries across restarts. Provider reports isolate the chosen
+network and invalidate the preview on filter changes. Independent capture
+checks stay outside the incident gate, alert streaks and downtime totals.
+History adds application timings, comparison by network, weekly reports,
+trend scoring and Wi-Fi advice. Settings distinguish active and saved choices.
+
+The optimizer sweep reached 342 routed assignments across 370 tracked files
+and three local metadata entries. Initial approval of the chart, capture
+and alert logic changed after synthetic boundary tests. Corrected mixed
+15-minute buckets, recovery visibility and delayed alert streaks. All three
+counterexamples passed on the revised sources. Full per-file review,
+semantic checks and real field validation remain incomplete.
+
+The repo-bootstrapper ran on fe3ab8f after the optimizer passes. Two
+scaffolds matched. The audit corrected stale guidance and a misleading
+no-match message on an unreadable measurement database. The final
+regression keeps the incident list, clears the preview and blocks export.
+See docs/repo-bootstrap-audit-2026-12-31-1.3.md for coverage and limits.
+
+Ruff, documentation collection, 3,606 app tests, 70 DevSearch tests and
+10 storefront tests passed. One optional LaunchAgent comparison skipped.
+Rebuilt both direct editions and repeated private test upgrades from 1.2.
+Both preserved settings and readings. The Store test build passed packaging
+checks. Use the testing guide for the remaining physical-device scenarios.
+
+Verify the pull request checks and the tree on the default branch after
+merge. Production downloads, signing, policy publication and Store submission
+remain separate release work.

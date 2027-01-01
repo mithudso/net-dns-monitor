@@ -204,6 +204,7 @@ class ReliabilityController:
         self.summary_revision = 0
         self.setup_status = ""
         self.performance_at = 0.0
+        self.performance_key = None
         self.updater = None
         if not app.capabilities.is_app_store and getattr(sys, "frozen", False):
             from netdnsmonitor import updates
@@ -245,6 +246,7 @@ class ReliabilityController:
         return self._start(
             "performance",
             lambda: self.monitor.sample(stats, probe, config, capabilities=app.capabilities),
+            (self.activity.generation, getattr(getattr(app, "profiles", None), "key", None)),
         )
 
     def poll(self, app):
@@ -288,16 +290,48 @@ class ReliabilityController:
 
         def read():
             now = datetime.now(timezone.utc)
+            scope = filters[2] if len(filters) > 2 else None
             data = summarize(
-                directory, *filters, episode, reports_dir=reports, journal_path=journal, now=now
+                directory, *filters[:2], episode, reports_dir=reports, journal_path=journal, now=now
             )
-            # Only a report preview consumes the full measurement history.
-            if preview and (data["preview"] or not filters[0].strip()):
+            if scope:
+                # Old episode files have no profile identity. Never assign one
+                # by guessing from a timestamp or a private search term.
+                data["history_status"] = (
+                    "Incident search spans all networks. Preview includes only the selected network's measurements."
+                )
+                data["preview"] = ""
+            preview_blocked = False
+            if preview and (scope or data["preview"] or not filters[0].strip()):
                 try:
                     days = {"day": 1, "week": 7, "month": 30}[filters[1]]
-                    rows = self.activity.log.read(now.timestamp(), 2 * days, predecessor=True)
-                    if rows:
-                        coverage = observations.coverage_report(rows, now.timestamp(), days)
+                    end = now.timestamp()
+                    rows = self.activity.log.read(end, 2 * days, predecessor=True)
+                    identities = {
+                        r.get("network")
+                        for r in rows
+                        if r.get("cadence") and r["at"] >= end - 2 * days * observations.DAY
+                    }
+                    if scope:
+                        if scope in identities:
+                            data["preview"] = observations.coverage_report(
+                                rows, end, days, network=scope
+                            )
+                        else:
+                            preview_blocked = True
+                            data["history_status"] = "No readings on this network in either period."
+                    elif len(identities) > 1:
+                        preview_blocked = True
+                        data["history_status"] = (
+                            "Choose one network above the timeline before preparing a provider report."
+                        )
+                    elif rows:
+                        coverage = observations.coverage_report(rows, end, days)
+                        if identities == {None}:
+                            coverage = (
+                                "Network unidentified. Measurements can span multiple connections.\n"
+                                + coverage
+                            )
                         data["preview"] = (
                             coverage
                             + "\n\n"
@@ -306,8 +340,13 @@ class ReliabilityController:
                                 "Matching retained episodes. Elapsed spans can include unobserved time.",
                             )
                         )
-                except Exception:  # noqa: BLE001 - preserve usable reports on storage errors
+                except Exception:  # noqa: BLE001 - never export an unverified scope
+                    preview_blocked = True
                     data["history_status"] += " · Measurement history unavailable"
+            if preview_blocked:
+                data["preview"] = ""
+            elif preview and not data["preview"]:
+                data["history_status"] = "No matching incidents to export."
             return data
 
         return read
@@ -316,6 +355,8 @@ class ReliabilityController:
         self.generation += 1
         self.review = None
         filters = app._dashboard.history_filters()
+        if not preview:
+            self.activity.load_services(app, filters[2] if len(filters) > 2 else None)
         request = (
             self._history(app, filters, preview=preview),
             (self.generation, filters, preview),
@@ -328,6 +369,8 @@ class ReliabilityController:
         policy = getattr(app.state_machine, "policy", None)
         if action in ("history_refresh", "history_preview"):
             self._request_history(app, action == "history_preview")
+        elif action == "mark_stall":
+            app.mark_stall()
         elif action == "what_happened":
             self.activity.explain(app)
         elif action in {
@@ -456,6 +499,11 @@ class ReliabilityController:
             self.running.discard(name)
             if self.activity.complete(app, name, result, meta, error):
                 continue
+            if name == "performance" and meta is not None:
+                current = getattr(getattr(app, "profiles", None), "key", None)
+                if meta != (self.activity.generation, current):
+                    continue
+                self.performance_key = current
             if name == "history":
                 if self.pending_history:
                     self._start("history", *self.pending_history)
@@ -470,12 +518,9 @@ class ReliabilityController:
                 }
                 if not error:
                     data.update(history=result["history"], history_status=result["history_status"])
-                    if preview:
-                        if result["preview"]:
-                            data["preview"] = result["preview"]
-                            self.review = (filters, result["preview"])
-                        else:
-                            data["history_status"] = "No matching incidents to export."
+                    if preview and result["preview"]:
+                        data["preview"] = result["preview"]
+                        self.review = (filters, result["preview"])
                 app._dashboard.set_overview(data)
             elif error:
                 if name == "setup":
@@ -518,6 +563,7 @@ class ReliabilityController:
                 if app.peer_network and not app.profiles.can_share():
                     app.peer_network.stop()
                     app.peer_network = None
+                self.activity.timeline.streaks.clear()
                 self.activity.generation += 1
                 self.activity.services = []
                 self.activity.service_note = ""

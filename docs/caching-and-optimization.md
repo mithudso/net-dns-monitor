@@ -53,3 +53,12 @@ skip that query. Service statistics keep up to 20 eligible observations
 per target in memory. A change of network, VPN flags or target list clears
 that history. Regression coverage lives in `tests/test_connection_review.py`
 and `tests/test_service_monitor.py`.
+
+A background refresh reads up to 60 days to populate choices for a
+month and its comparison. The chart uses 30 days and keeps separate
+representatives for connections that share a 15-minute bucket.
+`Timeline` buffers up to 8,192 recent events and 1,024 pending writes.
+Its hourly trim retains up to 30 days or 400,000 events. The Apps chart
+groups the last seven days by hour in SQLite. Unmeasured hours stay blank.
+Weekly reports replace the current calendar week's snapshot and remove
+snapshots older than 61 days at write time. The panel shows up to nine.

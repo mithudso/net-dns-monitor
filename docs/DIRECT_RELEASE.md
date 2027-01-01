@@ -45,7 +45,7 @@ Use the separate Python 3.14.7 standalone packaging environment in the
 run the following from the repository root with a fresh output directory.
 
 ```bash
-.venv-store/bin/python scripts/build_direct_release.py build/direct/local --bundle adhoc --version 1.1 --build-number 2
+.venv-store/bin/python scripts/build_direct_release.py build/direct/local --bundle adhoc --version 1.3 --build-number 4
 .venv/bin/python -m pytest -q tests/test_direct_release.py tests/test_updates.py tests/test_appstore_build.py
 node --test storefront/worker.test.mjs
 ```
