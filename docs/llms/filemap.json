@@ -1040,6 +1040,14 @@
     "provenance": "[src: \"netdnsmonitor/log_watcher.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/manual_checks.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/manual_checks.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/mini_window.py",
     "role": "source",
     "importance": "normal",
@@ -1392,6 +1400,14 @@
     "provenance": "[src: \"netdnsmonitor/router_window.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/service_alerts.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/service_alerts.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/service_monitor.py",
     "role": "source",
     "importance": "high",
@@ -1494,6 +1510,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/user_notify.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/weekly_applications.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/weekly_applications.py\"#L1]"
   },
   {
     "path": "packaging/appstore/PrivacyInfo.xcprivacy",
@@ -2424,6 +2448,14 @@
     "provenance": "[src: \"tests/test_forensic_log.py\"#L1]"
   },
   {
+    "path": "tests/test_freeze_replay.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_freeze_replay.py\"#L1]"
+  },
+  {
     "path": "tests/test_freeze_shortcut.py",
     "role": "test",
     "importance": "ordinary",
@@ -2462,6 +2494,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_history.py\"#L1]"
+  },
+  {
+    "path": "tests/test_history_search.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_history_search.py\"#L1]"
   },
   {
     "path": "tests/test_incident_evidence.py",
@@ -2622,6 +2662,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_maintenance_tooling_regressions.py\"#L1]"
+  },
+  {
+    "path": "tests/test_manual_checks.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_manual_checks.py\"#L1]"
   },
   {
     "path": "tests/test_mini_window.py",
@@ -3038,6 +3086,14 @@
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_user_notify.py\"#L1]"
+  },
+  {
+    "path": "tests/test_weekly_applications.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_weekly_applications.py\"#L1]"
   },
   {
     "path": "unbound/MAINTENANCE.md",

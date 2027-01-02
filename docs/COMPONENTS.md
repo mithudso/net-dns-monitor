@@ -803,15 +803,33 @@ Registers and releases the freeze shortcut. The menu remains available on a regi
 
 Covered by `tests/test_freeze_shortcut.py`.
 
+### `netdnsmonitor/manual_checks.py`
+
+Binds setup checks to the active connection and probe configuration. Checks each configured DNS result and expires stale measurements.
+
+Covered by `tests/test_manual_checks.py`.
+
+### `netdnsmonitor/service_alerts.py`
+
+Describes effective application alert availability and groups failures and recoveries from a single scheduled round.
+
+Covered by `tests/test_notification_links.py` and `tests/test_guided_settings.py`.
+
+### `netdnsmonitor/weekly_applications.py`
+
+Ranks recurring application incidents and compares scheduled recovery, reported freezes and nearby network changes across two weeks.
+
+Covered by `tests/test_weekly_applications.py`.
+
 ### `netdnsmonitor/notification_links.py`
 
-Resolves opaque notification identifiers against the private measurement database.
+Resolves opaque notification identifiers against the private measurement database and revalidates each member of a grouped alert.
 
 Covered by `tests/test_notification_links.py`.
 
 ### `netdnsmonitor/monitoring_profiles.py`
 
-Validates named groups and renders current readings without scheduling probes.
+Validates named groups, renders current readings and selects enabled dependencies for explicit read-only profile tests.
 
 Covered by `tests/test_monitoring_profiles.py`.
 

@@ -4,7 +4,13 @@ import time
 
 import pytest
 
-from netdnsmonitor import incident_replay, incident_timeline, observations, user_notify
+from netdnsmonitor import (
+    distribution,
+    incident_replay,
+    incident_timeline,
+    observations,
+    user_notify,
+)
 from netdnsmonitor import notification_links as links
 from netdnsmonitor.app import NetDnsMonitorApp
 from tests.test_application_health import deliver
@@ -147,12 +153,15 @@ def notices(owner, monkeypatch):
 
 def test_click_recovered_service_after_moving_networks_selects_exact_history(owner, notices):
     both_failed = [dict(ok=False, stage="TLS"), dict(ok=False, stage="TCP")]
-    deliver(owner, both_failed)
+    # Stagger the transitions to keep both single-incident links.
+    deliver(owner, [both_failed[0], dict(ok=True)])
     assert not notices
+    deliver(owner, both_failed)
     deliver(owner, both_failed)
     assert len(notices) == 2
     first, second = (notice[0] for notice in notices)
     assert first != second and all(links.valid(key) for key in (first, second))
+    deliver(owner, [dict(ok=True), both_failed[1]])
     deliver(owner, [dict(ok=True)] * 2)
     assert len(notices) == 4
     assert [item[0] for item in notices[2:]] == [first, second]
@@ -173,6 +182,166 @@ def test_click_recovered_service_after_moving_networks_selects_exact_history(own
     history = pages.history.string()
     assert "TLS failed" in history and "TCP failed" not in history
     assert not pages.buttons["export_pdf"].isEnabled()
+
+
+def test_one_notice_and_recovery_link_to_both_exact_incidents(owner, notices):
+    failed = [dict(ok=False, stage="TLS"), dict(ok=False, stage="TCP")]
+    deliver(owner, failed)
+    deliver(owner, failed, extra=True)
+    assert not notices
+    deliver(owner, failed)
+    [(key, _, text)] = notices
+    assert "Teams" in text and "Zoom" in text and "History" in text
+    deliver(owner, [dict(ok=True)] * 2, extra=True)
+    assert len(notices) == 1
+    deliver(owner, [dict(ok=True)] * 2)
+    assert len(notices) == 2
+    assert notices[-1][0] == key and "responded again" in notices[-1][2]
+    owner.profiles.key = "elsewhere"
+    pages = owner._dashboard.pages
+    pages.query.setStringValue_("unrelated")
+    owner._open_notice(key)
+    owner.reliability.drain(owner)
+    assert pages.page == "history"
+    text = pages.history.string()
+    assert "TLS failed" in text and "TCP failed" in text and "Next step" in text
+    assert text.count("responded again") == 2
+    assert "Teams" in text and "Zoom" in text
+    assert pages.history_filters()[-1][1] == key
+    assert not pages.buttons["export_pdf"].isEnabled()
+
+
+def test_separate_ongoing_failure_and_recovery_edges_in_same_round(owner, notices):
+    failed = dict(ok=False, stage="DNS")
+    deliver(owner, [failed, dict(ok=True)])
+    deliver(owner, [failed, failed])
+    deliver(owner, [dict(ok=True), failed])
+    assert len(notices) == 3
+    teams, zoom, recovery = notices
+    assert teams[0] == recovery[0] != zoom[0]
+    assert "Teams responded again" in recovery[2]
+    assert "Zoom failed" in zoom[2] and "DNS lookup failed" in zoom[2]
+
+
+@pytest.mark.parametrize("together", ["opened", "recovered"])
+def test_partial_transitions_open_the_right_number_of_incidents(owner, notices, together):
+    fail, passed = dict(ok=False, stage="TCP"), dict(ok=True)
+    deliver(owner, [fail, fail if together == "opened" else passed])
+    deliver(owner, [fail, fail])
+    deliver(owner, [fail, fail])
+    if together == "opened":
+        deliver(owner, [passed, fail])
+    deliver(owner, [passed, passed])
+    assert len(notices) == 3
+    assert len({key for key, _, _ in notices}) == 3
+    for i, (key, _, _) in enumerate(notices):
+        owner._open_notice(key)
+        owner.reliability.drain(owner)
+        text = owner._dashboard.pages.history.string()
+        if i == (0 if together == "opened" else 2):
+            assert "Teams" in text and "Zoom" in text
+            assert text.count("responded again") == 2
+        else:
+            assert ("Teams" in text) != ("Zoom" in text)
+
+
+def test_service_change_during_record_drops_pending_alert(owner, notices):
+    failed = [dict(ok=False, stage="DNS")] * 2
+    deliver(owner, failed)
+    activity = owner.reliability.activity
+    activity.complete(
+        owner,
+        "services",
+        (failed, ""),
+        (activity.generation, owner.profiles.key, tuple(owner.config["service_checks"]), False),
+        None,
+    )
+    assert "record" in owner.reliability.running
+    owner.config["service_checks"] = ["teams"]
+    activity.settings_changed(owner)
+    owner.reliability.drain(owner)
+    assert not notices
+
+
+def test_uncertain_grouped_recovery_excludes_custom_hosts(owner, notices):
+    owner.config["service_checks"] = ["teams", "https://private.example"]
+    failed = dict(ok=False, stage="DNS", summary="private.example")
+    deliver(owner, [failed] * 2)
+    deliver(owner, [failed] * 2)
+    deliver(owner, [failed, dict(ok=None, stage="HTTP", status=301)])
+    deliver(owner, [dict(ok=True)] * 2)
+    assert len(notices) == 2
+    assert "Recovery time uncertain" in notices[1][2]
+    assert "DNS lookup failed" in notices[0][2]
+    assert "private.example" not in str(notices)
+
+
+@pytest.mark.parametrize(
+    "edition, network, trusted, state, detail",
+    [
+        ("appstore", None, False, "Unavailable", "Test again"),
+        ("direct", None, False, "Paused", "identify"),
+        ("free", "home", False, "Paused", "trust"),
+        ("direct", "home", True, "On", "two scheduled failures"),
+    ],
+)
+def test_apps_show_effective_alert_status(owner, notices, edition, network, trusted, state, detail):
+    owner.capabilities = distribution.detect({"NETDNS_DISTRIBUTION": edition})
+    owner.profiles.key = network
+    owner.profiles.trusted = trusted
+    owner.profiles.can_check_services = lambda: trusted or edition == "appstore"
+    failed = [dict(ok=False, stage="DNS", summary="DNS failure")] * 2
+    deliver(owner, failed)
+    deliver(owner, failed)
+    owner.reliability.refresh(owner, force=True)
+    health = owner._dashboard.pages.health
+    assert health.data["alerts"] is (state == "On")
+    assert f"Service alerts now · {state}" in health._applications()
+    assert detail in health._applications()
+    assert bool(notices) is (state == "On")
+    if edition == "appstore":
+        assert len(owner.reliability.activity.services) == 2
+
+
+def test_group_reopens_redacted_beyond_picker_limit_and_never_retargets(log):
+    timeline = incident_timeline.Timeline(log)
+    aliases = incident_timeline.service_ids(["teams", "https://private.example"])
+    key = links.identifier()
+    members = tuple((FIRST, token) for token in aliases)
+    for i in range(54):
+        at = FIRST + 90 * i
+        failed = [dict(ok=False, stage="DNS")] * 2
+        for offset, rows in [(0, failed), (30, failed), (60, [dict(ok=True)] * 2)]:
+            timeline.samples(at + offset, "home", aliases, rows, 30)
+    timeline.save(list(timeline.waiting), NOW)
+    assert links.save(log, key, members, NOW)
+    assert links.save(log, key, members[::-1], NOW)
+    assert not links.save(log, key, (members[0], (FIRST + 90, members[1][1])), NOW)
+    assert not links.save(log, key, members[0], NOW)
+    assert not links.save(log, links.identifier(), (members[0], members[0]), NOW)
+    assert not links.save(log, links.identifier(), (members[0], (FIRST, "private.example")), NOW)
+    assert not clicked(log, key, scope="work")["preview"]
+    marker = links.resolve(log, key, NOW)
+    result = incident_replay.read(
+        observations.Log(log.path), NOW, 30, None, marker, {"home": "Office"}, aliases, preview=True
+    )
+    assert [choice[0] for choice in result["captures"]] == [marker, *sorted(members)]
+    assert "Teams" in result["history"]
+    assert all(
+        text not in result["preview"] for text in ("Teams", "private.example", "Office", key)
+    )
+    assert result["preview"].count("responded again") == 2
+    assert "DNS lookup failed" in result["preview"]
+    for member in members:
+        selected = incident_replay.read(log, NOW, 30, None, member, {}, {}, preview=True)
+        assert "Single incident" in selected["history_status"]
+    with log._db() as db, db:
+        db.execute("DELETE FROM timeline WHERE at=? AND service=?", members[0])
+    assert not clicked(log, key)["preview"]
+    with log._db() as db, db:
+        links.trim(db, NOW + 30 * observations.DAY)
+        assert not db.execute("SELECT * FROM notification_members").fetchall()
+    assert links.resolve(log, key, NOW) is None
 
 
 def test_click_during_ladder_waits_for_exact_saved_poll(owner, notices):

@@ -19,6 +19,8 @@ from netdnsmonitor import forensic_log, incident_replay, incident_timeline, isp_
 from netdnsmonitor.activity import Activity
 from netdnsmonitor.incident_history import summarize
 from netdnsmonitor.inspection import add_guidance
+from netdnsmonitor.manual_checks import Scope, SetupResult
+from netdnsmonitor.monitoring_profiles import profile_for_action
 from netdnsmonitor.performance import PerformanceMonitor
 from netdnsmonitor.report_storage import _atomic_write
 
@@ -186,6 +188,22 @@ def _explain(data, model):
     return explain(data["preview"], data["patterns"], model)
 
 
+def _search_results(choices, episodes=None):
+    """Keep local matches visible and require an exact selection for export."""
+    entries = choices["captures"]
+    status = choices.get("history_status") or (
+        f"{len(entries)} saved replays shown · Select one above to preview or export."
+        if entries
+        else "No matching replays on this network."
+    )
+    lines = [title for _, title in entries]
+    if episodes:
+        lines.extend(
+            ("", "Episode and action records · " + episodes["history_status"], episodes["history"])
+        )
+    return dict(choices, history_status=status, history="\n".join(lines) or status, preview="")
+
+
 class ReliabilityController:
     def __init__(self, app):
         directory = Path(app.config["history_path"]).expanduser().parent
@@ -204,6 +222,8 @@ class ReliabilityController:
         self.summary_due = self.update_due = 0.0
         self.summary_revision = 0
         self.setup_status = ""
+        self.setup_result: SetupResult | None = None
+        self.probe_restart = False
         self.performance_at = 0.0
         self.performance_key = None
         self.performance_due = 0.0
@@ -307,6 +327,7 @@ class ReliabilityController:
             days = {"day": 1, "week": 7, "month": 30}[filters[1]]
             end = now.timestamp()
             choices = {}
+            query = filters[0].strip()
             if include_replays or marker is not None:
                 try:
                     choices = incident_replay.read(
@@ -318,17 +339,30 @@ class ReliabilityController:
                         labels,
                         aliases,
                         preview=preview,
+                        query=query,
                     )
                 except Exception:  # noqa: BLE001 - keep the legacy search usable but never fall back for an export
                     choices = {"captures": [], "history_status": "Measurement history unavailable."}
                     if marker is not None:
                         choices.update(history="Cannot read this incident.", preview="")
                 if marker is not None:
+                    if not query and choices.get("related"):
+                        related = {key: f"Related · {title}" for key, title in choices["related"]}
+                        remaining = {
+                            key: title for key, title in choices["captures"] if key not in related
+                        }
+                        choices["captures"] = list((related | remaining).items())
                     return choices
+                if scope and query:
+                    # Older episode files lack a network identity. A scoped
+                    # search must never return those or export the entire period.
+                    return _search_results(choices)
             data = summarize(
                 directory, *filters[:2], episode, reports_dir=reports, journal_path=journal, now=now
             )
             data.update(choices)
+            if query and choices.get("captures"):
+                return _search_results(choices, data)
             if scope:
                 # Old episode files have no profile identity. Never assign one
                 # by guessing from a timestamp or a private search term.
@@ -402,7 +436,12 @@ class ReliabilityController:
         policy = getattr(app.state_machine, "policy", None)
         if action in ("history_refresh", "history_preview"):
             self._request_history(app, action == "history_preview")
-        elif action == "test_again":
+        elif action == "test_again" or action.startswith("test_profile_"):
+            profile = None
+            if action != "test_again":
+                profile = profile_for_action(app, action)
+                if profile is None:
+                    return True
             valid = (
                 app._last_poll_at is not None
                 and not _stale(app)
@@ -410,7 +449,7 @@ class ReliabilityController:
                 and not getattr(app.state_machine, "monitor_error", None)
             )
             previous = app.state_machine.last_probe if valid else None
-            self.activity.start_retest(app, dict(previous or {}))
+            self.activity.start_retest(app, dict(previous or {}), profile=profile)
         elif action in ("mark_stall", "working_again"):
             if (action == "working_again") == bool(self.activity.freeze):
                 app.mark_stall()
@@ -462,11 +501,15 @@ class ReliabilityController:
                     "export", lambda: isp_pdf.write(path, text) if pdf else _write(path, text)
                 )
         elif action == "setup_check":
+            if not self.activity.awake or "setup" in self.running or self.probe_restart:
+                return True
             app._refresh_privilege_status()
+            self.setup_result = None
             self.setup_status = "Checking configured targets…"
             self._start(
                 "setup",
                 lambda: (app.setup_probe(), app.failover.snapshot() if app.failover else None),
+                (Scope.capture(app), time.time()),
             )
         elif action == "setup_done":
             self._start("finish", lambda: _write(self.marker, "1\n"))
@@ -641,9 +684,15 @@ class ReliabilityController:
                 self.message = "Setup guide dismissed. You can run checks again at any time."
             elif name == "setup":
                 probe, snapshot = result
-                if snapshot is not None:
-                    app._paint_failover(snapshot)
-                self.setup_status = f"Setup check at {time.strftime('%X')} · Internet {_reading(probe.get('external_reachable'))} · DNS {_reading(probe.get('dns_ok'))} · LAN {_reading(probe.get('internal_reachable'))}"
+                scope, at = meta
+                check = SetupResult.from_probe(scope, at, probe)
+                if check.fresh(app):
+                    self.setup_result = check
+                    self.setup_status = check.describe()
+                    if snapshot is not None:
+                        app._paint_failover(snapshot)
+                else:
+                    self.setup_status = "Setup check expired. Run Check setup again."
             elif name == "insights":
                 self.explanation = result
             elif name == "deferred" and result:
@@ -709,22 +758,24 @@ class ReliabilityController:
         if app.config["performance_enabled"]:
             actions.append("performance_check")
         setup = f"Recovery · {mode}"
+        if self.setup_result and not self.setup_result.fresh(app):
+            self.setup_result = None
+            self.setup_status = "Setup check expired. Run Check setup again."
         if policy and policy.maintenance():
             setup += " · Maintenance window active"
         if self.first_run:
             setup += (
                 "\nCheck setup, review permissions and choose whether to trust this connection."
             )
-            setup += "\n" + (
-                "✓ Setup check complete"
-                if self.setup_status.startswith("Setup check at")
-                else "○ Run Check setup"
-            )
-            setup += " · " + (
-                "✓ Both checks passed"
-                if "Internet Passed · DNS Passed" in self.setup_status
-                else "○ Verify internet and DNS"
-            )
+            if not self.probe_restart:
+                setup += "\n" + (
+                    "✓ Setup check complete" if self.setup_result else "○ Run Check setup"
+                )
+                setup += " · " + (
+                    "✓ Both checks passed"
+                    if self.setup_result and self.setup_result.passed
+                    else "○ Verify internet and DNS"
+                )
             if not app.capabilities.is_app_store:
                 setup += "\n" + (
                     "✓ Trusted network"
@@ -732,7 +783,11 @@ class ReliabilityController:
                     else "Private network mode · automatic repairs and nearby sharing paused"
                 )
             setup += "\nNearby sharing announces your Mac’s name and health. Review peer discovery in Settings."
-        if self.setup_status:
+        if self.probe_restart:
+            setup += (
+                "\nRestart to check the saved targets. Monitoring still uses the previous settings."
+            )
+        elif self.setup_status:
             setup += "\n" + self.setup_status
         if app._privilege_status_thread and app._privilege_status_thread.is_alive():
             setup += "\nChecking permissions…"
@@ -767,6 +822,9 @@ class ReliabilityController:
             actions=actions,
             first_run=self.first_run,
             setup=setup,
+            setup_enabled=self.activity.awake
+            and "setup" not in self.running
+            and not self.probe_restart,
             details="\n".join(filter(None, details)),
             fleet=self.fleet,
         )

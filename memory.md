@@ -982,3 +982,33 @@ keystrokes, installation, network changes or public submission.
 
 Delivery checkpoint: confirm final PR checks and the merged master tree,
 then close the project task. Keep the existing installed session intact.
+
+## v50 - 2027-01-02 - Troubleshooting and application reliability
+
+Delta: 1
+
+Version 1.7 follows reported freezes through Working again using scheduled
+readings beyond the first minute. Replays show gaps, related incidents and
+anonymous peer counts. The 150-second offline scenario recovered the missed
+60 seconds of measured downtime without extending extra probes.
+
+Setup reports individual DNS failures and expires stale results. Profile
+buttons test enabled dependencies without changing scheduled statistics.
+Settings and Apps explain effective alert availability. Simultaneous service
+failures and recoveries use separate grouped links to their exact records.
+Search matches apps, stages, networks, dates, symptoms and retests before
+menu limits. Export follows the selected result. Weekly reports compare
+recurring failures, measured returns to service, reported durations and
+recent network changes without inferring a cause.
+
+The full application run passed 3,892 tests with one optional supervisor
+comparison skipped. The first run identified stale search text on picker
+selection. The fix restores the applied search, including an empty search.
+DevSearch passed 70 tests and the storefront passed 10. Ruff lint, format,
+documentation counts, static map checks and whitespace checks passed.
+Ad hoc builds for Free and Premium 1.7 (9) and sandbox 1.7 (10) passed
+packaging checks. Kept the installed app and its settings unchanged.
+
+Delivery checkpoint for this commit is to verify the pull request checks,
+merge the tested changes, compare the master tree and close the project task.
+Public release and App Store submission are separate operations.

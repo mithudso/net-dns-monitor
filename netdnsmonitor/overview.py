@@ -15,6 +15,7 @@ from typing import Any
 from netdnsmonitor import ui_style
 from netdnsmonitor.activity_chart import ActivityPanel
 from netdnsmonitor.health_panel import HealthPanel
+from netdnsmonitor.monitoring_profiles import TEST_BUTTONS
 
 PAGES = ("overview", "history", "diagnostics")
 PERIODS = ("day", "week", "month")
@@ -238,6 +239,13 @@ class DashboardPages:
         self.current_title = self._label(p, "Current status", 17, strong=True)
         self.app_health = self._label(p, "", 15, strong=True)
         self.monitoring_profiles = self._label(p, "", 14)
+        for key in TEST_BUTTONS:
+            self._button(
+                p,
+                key,
+                "Test profile",
+                "Check only this profile’s dependencies and permitted services. No repairs or alerts.",
+            ).setHidden_(True)
         self.retest = self._label(p, "", 14)
         self.current_incident = None
         self.path_title = self._label(p, "Connection estimates · network path only", 14, muted=True)
@@ -415,9 +423,9 @@ class DashboardPages:
             self.a.NSTextField.alloc().init(),
             "history_search",
             "Search incidents",
-            "Filter incidents by text. Press Return to apply.",
+            "Search by app, stage, network, local date (YYYY-MM-DD) or incident type. Press Return to apply.",
         )
-        self.query.setPlaceholderString_("Search incidents")
+        self.query.setPlaceholderString_("App, stage, network or date")
         self.query.setBezelStyle_(self.a.NSTextFieldRoundedBezel)
         self.query.setDelegate_(self.host)
         self._button(p, "history_clear", "Clear search", "Show all incidents in this period.")
@@ -447,9 +455,15 @@ class DashboardPages:
 
     def _captures(self, entries):
         previous = self._marker()
+        self.capture_query = str(self.query.stringValue()).strip() if hasattr(self, "query") else ""
         self.markers = self.health._choices(
             self.replay,
-            {None: "All incidents in this period", **dict(entries)},
+            {
+                None: "All matching incidents"
+                if self.capture_query
+                else "All incidents in this period",
+                **dict(entries),
+            },
             previous,
             "Show the recorded evidence for this selection.",
         )
@@ -460,7 +474,7 @@ class DashboardPages:
 
     def history_filters(self) -> tuple:
         pair = str(self.query.stringValue()).strip(), PERIODS[self.period.selectedSegment()]
-        if not pair[0] and self._marker() is not None:
+        if self._marker() is not None:
             return (*pair, self.health.scope, self._marker())
         return (*pair, self.health.scope) if self.health.scope else pair
 
@@ -528,7 +542,8 @@ class DashboardPages:
             self.replay.selectItemAtIndex_(0)
             self.buttons["focus_incident"].setHidden_(True)
         if identifier == "history_replay":
-            self.query.setStringValue_("")
+            # Replay the search that populated this list, ignoring unsubmitted edits.
+            self.query.setStringValue_(self.capture_query)
             marker = self._marker()
             self.buttons["focus_incident"].setHidden_(marker is None)
             if marker is not None:
@@ -612,6 +627,17 @@ class DashboardPages:
             self.current_incident = data["current_incident"]
         if "retesting" in data:
             self.buttons["test_again"].setEnabled_(not data["retesting"])
+        if "setup_enabled" in data:
+            self.buttons["setup_check"].setEnabled_(data["setup_enabled"])
+        if "profile_tests" in data:
+            names = data["profile_tests"]
+            for i, key in enumerate(TEST_BUTTONS):
+                button = self.buttons[key]
+                button.setHidden_(i >= len(names))
+                button.setEnabled_(data.get("profile_tests_enabled", False))
+                title = f"Test {names[i]}" if i < len(names) else "Test profile"
+                button.setTitle_(title)
+                button.setAccessibilityLabel_(title)
         if "readiness" in data:
             self.path_title.setHidden_(False)
             details = [
@@ -774,6 +800,8 @@ class DashboardPages:
             if button.isHidden():
                 continue
             w = max(116, math.ceil(button.fittingSize().width) + 14)
+            if name in TEST_BUTTONS:
+                w = min(w, width)
             if x + w > width:
                 y += 40
                 x = 0
@@ -847,6 +875,7 @@ class DashboardPages:
             y = _paragraph(self.retest, 0, y, width) + 9
         if not self.monitoring_profiles.isHidden():
             y = _paragraph(self.monitoring_profiles, 0, y, width) + 9
+            y = self._row(TEST_BUTTONS, y, width)
         if not self.readiness[0].isHidden():
             y = _paragraph(self.path_title, 0, y, width) + 5
             columns = 4 if width >= 760 else 2

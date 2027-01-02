@@ -12,7 +12,7 @@
 **Contact:** mitchphudson@gmail.com
 **Original effective date:** 2026-09-27
 
-This source describes the app as of 2027-01-01. The separate
+This source describes the app as of 2027-01-02. The separate
 App Store policy page may still carry the earlier wording.
 
 ## Summary
@@ -65,19 +65,22 @@ connection reveals, such as your public IP address.
 
 The connection timeline keeps timestamps, measured status, latency, loss,
 available Wi-Fi signal, noise, channel load, roaming and DNS timings,
-counts of peers that reported access,
+counts of peers reporting access or no access,
 and short event labels. It uses an owner-only local database beside your
 history. Hourly cleanup keeps up to 61 days and at most 180,000 rows at
 cleanup. An additional event table stores up to 30 days or 400,000 entries
 at cleanup. It records capture markers, outcomes, timings and a hash
 of each configured service destination. Someone with the database could
 match a known address against its hash. The table omits the address itself
-and raw logs. Weekly summaries can include local network labels. They
+and raw logs. Weekly summaries can include local network labels, application outcomes,
+reported freeze durations and types of network changes. They
 remain on this Mac and expire after 61 days as new reports are saved.
-Extra checks during slow diagnosis, **Test again** or a requested one-minute
+Extra checks during slow diagnosis, a profile test, **Test again** or a one-minute
 capture use the same configured destinations. They can increase request frequency.
 Historical comparisons and warnings use these local readings. A PDF
 includes the summary reviewed in Preview and stays local until you share it.
+When available, that preview includes nearby Macs' reported access counts
+without peer names or addresses.
 
 The menu shortcut registers one key combination with macOS. It does not
 monitor typing. Reported freeze times, durations, changes in network

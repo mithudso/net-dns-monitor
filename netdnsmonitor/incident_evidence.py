@@ -35,6 +35,11 @@ _CHANGES = {
 _FREEZE = re.compile(r"Working again · ([0-9]{1,7}) s reported")
 
 
+def dns_outcome(details: dict, name: str) -> str:
+    result = details.get(name)
+    return result if result in _DNS else "not checked"
+
+
 def dns_comparisons(
     before: dict, after: dict, config: dict | None = None, *, private: bool = False
 ) -> list[str]:
@@ -53,19 +58,21 @@ def dns_comparisons(
     if not (prior or current):
         return []
 
-    def read(details, name):
-        result = details.get(name)
-        return result if result in _DNS else "not checked"
-
     lines = []
     for name in filter(None, names):
         group = "Control" if name in controls else "Name"
         label = name if private else str(len(lines) + 1)
-        lines.append(f"{group} {label} · {read(prior, name)} → {read(current, name)}")
+        lines.append(f"{group} {label} · {dns_outcome(prior, name)} → {dns_outcome(current, name)}")
     return lines
 
 
-def diagnostic_lines(before: dict, after: dict, config: dict) -> list[str]:
+def diagnostic_lines(
+    before: dict,
+    after: dict,
+    config: dict,
+    *,
+    dependencies: frozenset[str] = frozenset({"internet", "dns"}),
+) -> list[str]:
     """Make structured, pseudonymous before/after observations for local replay."""
 
     def state(value):
@@ -74,8 +81,10 @@ def diagnostic_lines(before: dict, after: dict, config: dict) -> list[str]:
     lines = [
         f"{label} · {state(before.get(key))} → {state(after.get(key))}"
         for label, key in (("Internet", "external_reachable"), ("DNS", "dns_ok"))
+        if label.lower() in dependencies
     ]
-    lines.extend(dns_comparisons(before, after, config))
+    if "dns" in dependencies:
+        lines.extend(dns_comparisons(before, after, config))
     return lines
 
 
@@ -137,6 +146,37 @@ def changes(previous: dict, current: dict, roamed: bool) -> list[str]:
     return results
 
 
+def freeze_end(
+    db: Connection,
+    network: str | None,
+    marker: float,
+    now: float,
+    saved: list[timeline.Event],
+) -> timeline.Event | None:
+    """Match one opening exactly, including when only the retained window survives."""
+    prior = min(
+        (
+            e
+            for e in saved
+            if e.name == "Symptom"
+            and e.network == network
+            and e.incident_at == marker
+            and e.at <= now
+            and _valid_end(e.at, e.result, marker)
+        ),
+        key=lambda e: e.at,
+        default=None,
+    )
+    for at, result in db.execute(
+        """SELECT at, result FROM timeline WHERE name='Symptom' AND network IS ?
+           AND incident_at=? AND at BETWEEN ? AND ? ORDER BY at, rowid""",
+        (network, marker, marker, prior.at if prior else now),
+    ):
+        if _valid_end(at, result, marker):
+            return timeline.Event(at, network, "Symptom", result, incident_at=marker)
+    return prior
+
+
 def context_events(
     db: Connection,
     network: str | None,
@@ -146,6 +186,7 @@ def context_events(
     *,
     marked: bool,
     saved: list[timeline.Event],
+    samples: list[dict] | None = None,
 ) -> list[timeline.Event]:
     """Combine retained capture details with later evidence, including the user's end time."""
     start = marker - 300
@@ -157,6 +198,15 @@ def context_events(
     ).fetchone()[0]
     if boundary is not None:
         start = boundary
+    for sample in samples or ():
+        if sample["at"] > marker:
+            break
+        if (
+            sample.get("network") != network
+            or sample["status"] == "sleep"
+            or sample.get("event") == "Wake"
+        ):
+            start = max(start, sample["at"])
     items = [
         timeline.Event(**row)
         for row in db.execute(
@@ -179,14 +229,6 @@ def context_events(
                 or (e.name == "Capture" and e.result == "Stall marked")
             )
         )
-        # User symptoms may outlast the one-minute diagnostic burst.
-        row = db.execute(
-            """SELECT at, result FROM timeline WHERE name='Symptom' AND network IS ?
-               AND incident_at=? AND at>? AND at<=? ORDER BY at LIMIT 1""",
-            (network, marker, end, now),
-        ).fetchone()
-        if row:
-            items.append(timeline.Event(row[0], network, "Symptom", row[1], incident_at=marker))
     return list(dict.fromkeys(items))
 
 

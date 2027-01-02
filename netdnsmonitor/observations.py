@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
 
+from netdnsmonitor.peers import MAX_PEERS
+
 DAY = 86400
 HORIZON = 600
 _PENDING = "Failed check awaiting confirmation"
@@ -27,6 +29,7 @@ _ADDITIONS = {
     "roamed": "INTEGER",
     "loaded_delay": "REAL",
     "tracking": "INTEGER",
+    "peers_failed": "INTEGER",
 }
 FIELDS = (
     "at",
@@ -54,6 +57,11 @@ def number(value, low=0, high=1e7):
     return None
 
 
+def peer_count(value: object) -> int | None:
+    """Only anonymous counts can enter the archive or a shared report."""
+    return value if type(value) is int and 0 <= value <= MAX_PEERS else None
+
+
 def reading(
     at,
     cadence,
@@ -64,6 +72,7 @@ def reading(
     confirmed,
     network=None,
     peers=None,
+    peers_failed=None,
     event="",
     tracking=None,
 ):
@@ -98,7 +107,8 @@ def reading(
         loaded_delay=number(metrics.get("loaded_delay_ms"), -1e7),
         tracking=int(tracking) if tracking in (0, 1) else None,
         lan=int(lan) if isinstance(lan, bool) else None,
-        peers=peers,
+        peers=peer_count(peers),
+        peers_failed=peer_count(peers_failed),
         event=event,
         risk="",
     )

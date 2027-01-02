@@ -159,6 +159,10 @@ def ensure_timeline(db: Connection) -> None:
             for column, kind in _ADDITIONS.items():
                 if column not in present:
                     db.execute(f"ALTER TABLE timeline ADD COLUMN {column} {kind}")
+    # Seek directly to the readings for one service when searching by
+    # failure stage. Diagnostic retests and unrelated services stay out.
+    db.execute("""CREATE INDEX IF NOT EXISTS timeline_service_at ON timeline(service,at)
+        WHERE name='Service' AND sample_kind='regular'""")
     # History opens often. Index only possible incident confirmations instead
     # of scanning hundreds of thousands of healthy checks on every refresh.
     db.execute("""CREATE INDEX IF NOT EXISTS timeline_confirmations ON timeline(at)

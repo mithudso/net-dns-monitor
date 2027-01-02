@@ -42,7 +42,7 @@ from typing import Callable, Optional
 
 import yaml
 
-from netdnsmonitor import monitoring_profiles, ui_style
+from netdnsmonitor import monitoring_profiles, service_alerts, ui_style
 from netdnsmonitor.config import (
     DEFAULT_CONFIG,
     PATH_KEYS,
@@ -773,6 +773,7 @@ SUMMARY_HEIGHT = 32
 FILTER_HEIGHT = 36
 CHROME_HEIGHT = 76 + NOTICE_HEIGHT + SUMMARY_HEIGHT + FILTER_HEIGHT
 SERVICE_HEIGHT = 80
+ALERT_HEIGHT = 34
 PRESET_HEIGHT = 38
 # Existing shortcuts leave the console setting alone. Quiet startup is opt-in.
 DISPLAY_PRESETS = {
@@ -859,6 +860,7 @@ class SettingsWindow:
         self._revision = None
         self._previous_preview = False
         self._store_build = store_build
+        self._service_status = None
         self._pending = set()
         self._sections = {}
         self._rows = {}
@@ -882,6 +884,8 @@ class SettingsWindow:
         content_height = rows * ROW_HEIGHT + len(visible_groups) * GROUP_GAP + 20
         if "service_checks" not in self.hidden_keys:
             content_height += SERVICE_HEIGHT
+        if "service_alerts" not in self.hidden_keys:
+            content_height += ALERT_HEIGHT
         content_height += PRESET_HEIGHT
         visible_height = min(500 - FILTER_HEIGHT, content_height)
         app_row = APP_ROW_HEIGHT if self.app_options else 0
@@ -1009,6 +1013,16 @@ class SettingsWindow:
                     )
                 if key == "service_checks":
                     field.setPlaceholderString_("https://example.com")
+                elif key == "service_alerts":
+                    field.setTitle_(
+                        "Saved preference only" if store_build else "On trusted networks"
+                    )
+                    field.setEnabled_(not store_build)
+                    self.alert_guidance = _label(
+                        AppKit, AppKit.NSMakeRect(8, y, 630, ALERT_HEIGHT - 2), "", 10.5
+                    )
+                    self.alert_guidance.cell().setWraps_(True)
+                    document.addSubview_(self.alert_guidance)
                 elif key == "monitoring_profiles":
                     field.setPlaceholderString_("Work=teams+dns+vpn")
                     row_label.setFrameSize_((145, 18))
@@ -1175,6 +1189,10 @@ class SettingsWindow:
                 place(active, visible, y + 3)
                 if visible:
                     y += ROW_HEIGHT
+                if key == "service_alerts":
+                    place(self.alert_guidance, visible, y)
+                    if visible:
+                        y += ALERT_HEIGHT
         self.empty.setHidden_(y > 10)
         self.empty.setStringValue_("No matching settings." if words else "No changes to review.")
         self.document.setFrameSize_((WINDOW_WIDTH - 52, max(52, y + 10)))
@@ -1458,10 +1476,24 @@ class SettingsWindow:
 
     def set_app_state(self, state: dict):
         """Tick the checkboxes to match what is actually on disk."""
+        if "service_alert_status" in state:
+            self.set_service_status(state["service_alert_status"])
         for action_id, on in state.items():
             control = self.app_controls.get(action_id)
             if control is not None:
                 control.setState_(1 if on else 0)
+
+    def set_service_status(self, status: service_alerts.Availability):
+        """Refresh the active column and explanation without touching staged edits."""
+        if status == self._service_status or "service_alerts" not in self.fields:
+            return
+        self._service_status = status
+        current = self.active_labels["service_alerts"]
+        current.setStringValue_(status.label)
+        reload = "Reload after disk edits. " if "service_alerts" in self._pending else ""
+        self.alert_guidance.setStringValue_(reload + status.detail)
+        for view in (current, self.fields["service_alerts"], self._rows["service_alerts"][0]):
+            ui_style.tip(view, f"Service alerts now · {status.label}. {status.detail}")
 
     def _handle(self, sender):
         action = str(sender.identifier() or "")
@@ -1562,6 +1594,8 @@ class SettingsWindow:
     def values(self) -> dict:
         """Combine visible presets and endpoints into the same validated config key."""
         values = {key: f.stringValue() for key, f in self.fields.items()}
+        if self._store_build and "service_alerts" in values:
+            values["service_alerts"] = str(int(bool(self._saved.get("service_alerts"))))
         if "service_checks" in values:
             selected = [key for key, button in self.service_buttons.items() if button.state()]
             custom = parse_field("list", values["service_checks"], LABELS["service_checks"])
@@ -1605,6 +1639,9 @@ class SettingsWindow:
         self._saved = dict(config)
         self._loaded = self.values()
         self._pending = pending
+        self._service_status = None
+        if self._store_build:
+            self.set_service_status(service_alerts.STORE)
         restart_count = len(pending & NEEDS_RESTART)
         reload_count = len(pending) - restart_count
         messages = []

@@ -2,6 +2,7 @@
 
 import plistlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import AppKit
 import pytest
@@ -109,17 +110,54 @@ def test_network_rules_privacy_and_live_controls_match_edition(tmp_path, monkeyp
         assert "recovery_mode" not in window.fields
         assert "failover_enabled" not in window.fields
     window.service_buttons["zoom"].setState_(1)
+    assert window.fields["service_alerts"].isEnabled() == (edition != "appstore")
     window.fields["service_alerts"].setState_(1)
     window.fields["weekly_reports"].setState_(0)
     window._target.invoke_(_button(window, "save"))
     assert "immediately" in window.status.stringValue()
     for cfg in (app.config, load_config(app.config_path)):
         assert cfg["service_checks"] == ["zoom"]
-        assert cfg["service_alerts"] is True
+        assert cfg["service_alerts"] is (edition != "appstore")
         assert cfg["weekly_reports"] is False
+    if edition == "appstore":
+        assert window.active_labels["service_alerts"].stringValue() == "Unavailable"
+        assert "Test again" in window.alert_guidance.stringValue()
+    else:
+        assert "Paused" in window.active_labels["service_alerts"].stringValue()
+        assert "identify" in window.alert_guidance.stringValue()
     assert not window.has_edits()
     assert not app.config["peer_discovery_enabled"]
     assert not app.config["performance_active_probes"]
+
+
+def test_saved_store_preference_is_preserved_and_inactive():
+    window = SettingsWindow(on_save=lambda _: "", store_build=True)
+    window.load({**DEFAULT_CONFIG, "service_checks": ["zoom"], "service_alerts": True})
+    assert not window.fields["service_alerts"].isEnabled()
+    assert window.service_buttons["zoom"].isEnabled()
+    assert "App Store" in window.fields["service_alerts"].toolTip()
+    assert window.active_labels["service_alerts"].stringValue() == "Unavailable"
+    assert collect(window.values())["service_alerts"] is True
+    assert not window.has_edits()
+
+
+def test_network_status_refresh_does_not_touch_staged_alert_preference(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    app.config.update(service_alerts=True, service_checks=["zoom"])
+    app.profiles = SimpleNamespace(key="home", trusted=False)
+    app.open_settings()
+    window = app._settings
+    assert "Paused" in window.active_labels["service_alerts"].stringValue()
+    assert "trust" in window.alert_guidance.stringValue()
+    window.fields["service_alerts"].setState_(0)
+    app.profiles.trusted = True
+    window.set_app_state(app.settings_app_state())
+    assert window.active_labels["service_alerts"].stringValue() == "On"
+    assert "two scheduled failures" in window.alert_guidance.stringValue()
+    assert window.fields["service_alerts"].state() == 0
+    app.profiles.key = None
+    window.set_app_state(app.settings_app_state())
+    assert "identify" in window.alert_guidance.stringValue()
 
 
 @pytest.mark.parametrize("key", ["service_alerts", "weekly_reports"])

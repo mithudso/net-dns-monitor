@@ -1,7 +1,7 @@
 # net-dns-monitor — static and optional semantic retrieval maps
-> Source: repository worktree · remote URL omitted @ 41b30c0 dirty
-<!-- Generated 2027-01-01 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 384 enumerated / 0 deep-read / 384 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ fcf93f1 dirty
+<!-- Generated 2027-01-02 by scripts/generate_static_dossier.py. Paths from repo root. -->
+> Census: 391 enumerated / 0 deep-read / 391 shallow · partial: census only; no deep cards or executable inventory
 
 Static high-signal paths live in docs/high_signal_file_index.json. [src: docs/high_signal_file_index.json#L1]
 Semantic tooling is developer-only and invokes an embedding service. [src: docs/MCP.md#L1]

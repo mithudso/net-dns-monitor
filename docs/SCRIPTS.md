@@ -33,7 +33,7 @@ configuration. It is off by default and reports
 One command is a gate rather than an experiment. Run it before trusting the rest:
 
 ```bash
-python3 -m pytest -q          # 3834 tests; the whole decision surface
+python3 -m pytest -q          # 3893 tests; the whole decision surface
 ```
 
 ## Quick reference
@@ -45,7 +45,7 @@ python3 -m pytest -q          # 3834 tests; the whole decision surface
 | `python3 -m netdnsmonitor.cli bench` | + measured throughput per interface | **yes** |
 | `python3 -m netdnsmonitor.cli console` | interactive diagnostics | **yes** |
 | `python3 -m netdnsmonitor.app` | the menu bar app — **blocks forever** | **yes** |
-| `python3 -m pytest` | **gate:** the full decision surface, 3834 tests | no |
+| `python3 -m pytest` | **gate:** the full decision surface, 3893 tests | no |
 | one-shot `prober` (below) | "is it up right now", scriptable | **yes** |
 | one-shot `ladder` + `repair_executor` | run the triage steps by hand | **yes** |
 | one-shot `log_watcher` | what log evidence a report would carry | no |
@@ -880,7 +880,7 @@ exception class name.
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 3834 tests collected, with skips reported separately
+python3 -m pytest -q            # 3893 tests collected, with skips reported separately
 python3 -m pytest -v            # per-test names
 python3 -m pytest tests/test_domain_learner.py -q
 ```
@@ -948,6 +948,8 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 25 | `test_history.py` |
 | 24 | `test_ping_monitor.py` |
 | 23 | `test_state_machine.py` |
+| 23 | `test_notification_links.py` |
+| 23 | `test_manual_checks.py` |
 | 23 | `test_alert.py` |
 | 22 | `test_network_health.py` |
 | 22 | `test_appstore_screenshots.py` |
@@ -960,6 +962,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 20 | `test_monitoring_profiles.py` |
 | 20 | `test_activity_chart.py` |
 | 19 | `test_router_scripts.py` |
+| 19 | `test_guided_settings.py` |
 | 19 | `test_console_window.py` |
 | 19 | `test_connection_review.py` |
 | 19 | `test_check_docs.py` |
@@ -969,7 +972,6 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 17 | `test_ui_catalog.py` |
 | 17 | `test_stall_log.py` |
 | 17 | `test_performance.py` |
-| 17 | `test_guided_settings.py` |
 | 17 | `test_dock_icon.py` |
 | 16 | `test_application_health.py` |
 | 15 | `test_ui_windows.py` |
@@ -985,8 +987,8 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 12 | `test_synchronized_timeline.py` |
 | 12 | `test_query_log.py` |
 | 12 | `test_performance_probe.py` |
-| 12 | `test_notification_links.py` |
 | 12 | `test_maintenance_app_regressions.py` |
+| 12 | `test_freeze_replay.py` |
 | 12 | `test_flap_gate.py` |
 | 11 | `test_report.py` |
 | 11 | `test_incident_evidence.py` |
@@ -1001,6 +1003,7 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 9 | `test_app_status_wiring.py` |
 | 8 | `test_router_configs.py` |
 | 8 | `test_network_boundary.py` |
+| 7 | `test_weekly_applications.py` |
 | 7 | `test_service_history.py` |
 | 7 | `test_sandbox_probe.py` |
 | 7 | `test_rotate_workflow_logs.py` |
@@ -1008,13 +1011,14 @@ verify it with `python3 scripts/check_docs.py --collect-tests`.
 | 7 | `test_freeze_shortcut.py` |
 | 6 | `test_health_panel.py` |
 | 6 | `test_classifier.py` |
+| 4 | `test_history_search.py` |
 | 3 | `test_record_demo.py` |
 | 3 | `test_app_resolution_wiring.py` |
 | 2 | `test_maintenance_resume_safety.py` |
 | 2 | `test_diagnostic_refresh.py` |
 | 2 | `test_app_report_storage_wiring.py` |
 | 1 | `test_launchd_supervisor_parity.py` |
-| **3834** | **total** |
+| **3893** | **total** |
 
 **What the suite does not cover.** `prober.default_resolve` and `prober.default_connect` are never
 exercised against a real socket — every prober test injects `resolve_fn`/`connect_fn`,
