@@ -1,14 +1,17 @@
-"""Local dashboard groups over existing readings. A group never selects a probe."""
+"""Local dashboard groups. Only a user click requests scoped diagnostic checks."""
 
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
 from netdnsmonitor import incident_timeline as timeline
+from netdnsmonitor.manual_checks import Scope, SetupResult
 from netdnsmonitor.service_monitor import validate_checks
 
 DEPENDENCIES = {"internet": "Internet", "dns": "DNS", "vpn": "VPN"}
 MAX_PROFILES = 8
+TEST_BUTTONS = tuple(f"test_profile_{i}" for i in range(MAX_PROFILES))
 
 
 def parse_profiles(values: list[str]) -> list[tuple[str, list[str]]]:
@@ -37,6 +40,108 @@ def parse_profiles(values: list[str]) -> list[tuple[str, list[str]]]:
         validate_checks([item for item in keys if item not in DEPENDENCIES])
         groups.append((label, keys))
     return groups
+
+
+@dataclass(frozen=True)
+class ProfileTest:
+    name: str
+    dependencies: frozenset[str]
+    services: dict[str, str]
+    scope: Scope
+    profiles: tuple[str, ...]
+    checks: tuple[str, ...]
+
+    def current(self, app) -> bool:
+        return (
+            self.scope.current(app)
+            and self.profiles == tuple(app.config.get("monitoring_profiles", ()))
+            and self.checks == tuple(app.config.get("service_checks", ()))
+        )
+
+    @property
+    def path_checks(self) -> frozenset[str]:
+        if self.scope.restart:
+            return frozenset()
+        return self.dependencies & {"internet", "dns"}
+
+    def describe(
+        self, comparisons: str, probe: dict, targets: dict, rows: list, store: bool
+    ) -> str:
+        """Keep profile names, skipped dependencies and local context out of the archive."""
+        notes = []
+        failed = False
+        incomplete = False
+        if self.scope.restart and self.dependencies & {"internet", "dns"}:
+            notes.append("Path checks skipped · restart to use the saved targets.")
+            incomplete = True
+        if "internet" in self.path_checks:
+            value = probe.get("external_reachable")
+            if value is False:
+                failed = True
+                notes.append("Internet · no configured external address responded.")
+            elif value is not True:
+                incomplete = True
+                notes.append("Internet unmeasured · no connection result was available.")
+        if "dns" in self.path_checks:
+            check = SetupResult.from_probe(self.scope, time.time(), probe)
+            if not check.dns_passed:
+                if check.dns is False or any(
+                    v not in {"resolved", "lookup unavailable", "not checked"}
+                    for _, v in check.names
+                ):
+                    failed = True
+                    notes.append("DNS · check the failed names, filtering and split DNS.")
+                else:
+                    incomplete = True
+                    notes.append("DNS incomplete · some configured names could not be checked.")
+        if "vpn" in self.dependencies:
+            if probe.get("vpn_connected") is True:
+                notes.append("VPN · connection detected. The route to your service is unconfirmed.")
+            else:
+                incomplete = True
+                reason = "unavailable in this edition" if store else "no confirmed VPN connection"
+                notes.append(f"VPN unmeasured · {reason}.")
+        configured = timeline.service_ids(list(self.checks))
+        for token, label in self.services.items():
+            if token not in targets:
+                incomplete = True
+                if token not in configured:
+                    label = "Custom service" if label.startswith("Custom service") else label
+                    notes.append(f"{label} skipped · not selected in Settings.")
+                else:
+                    notes.append(f"{configured[token]} skipped · checks paused on this network.")
+        if targets:
+            failed |= any(row.get("ok") is False for row in rows)
+            incomplete |= len(rows) < len(targets) or any(row.get("ok") is None for row in rows)
+            notes.append("Each service checks one endpoint. Calls and sign-ins are untested.")
+        status = (
+            "Needs attention"
+            if failed
+            else "Incomplete"
+            if incomplete
+            else "Selected checks passed"
+        )
+        return "\n".join(filter(None, [f"{self.name} · {status}", comparisons, *notes]))
+
+
+def profile_for_action(app, action: str) -> ProfileTest | None:
+    if action not in TEST_BUTTONS:
+        return None
+    profiles = app.config.get("monitoring_profiles", [])
+    groups = parse_profiles(profiles)
+    index = TEST_BUTTONS.index(action)
+    shown = (app.reliability.previous or {}).get("profile_tests", ())
+    if index >= len(groups) or index >= len(shown) or groups[index][0] != shown[index]:
+        return None
+    name, keys = groups[index]
+    return ProfileTest(
+        name,
+        frozenset(keys).intersection(DEPENDENCIES),
+        timeline.service_ids([key for key in keys if key not in DEPENDENCIES]),
+        Scope.capture(app),
+        tuple(profiles),
+        tuple(app.config.get("service_checks", ())),
+    )
 
 
 def _dependencies(app, now: float) -> dict[str, str]:
@@ -90,6 +195,7 @@ def _dependencies(app, now: float) -> dict[str, str]:
 def present_profiles(app, data: dict) -> None:
     """Replace implicit use mappings with the user's explicit groups."""
     data["monitoring_profiles"] = ""
+    data["profile_tests"] = []
     profiles = app.config.get("monitoring_profiles")
     if not profiles:
         return
@@ -118,6 +224,7 @@ def present_profiles(app, data: dict) -> None:
 
     lines = ["Monitoring profiles · latest checks"]
     for name, keys in parse_profiles(profiles):
+        data["profile_tests"].append(name)
         lines.append(f"{name}  —  " + " · ".join(result(key) for key in keys))
     data["monitoring_profiles"] = "\n".join(lines)
     data["affected"] = {}

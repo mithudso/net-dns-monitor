@@ -61,6 +61,7 @@ from netdnsmonitor import (
     forensic_log,
     peer_net,
     privileges,
+    service_alerts,
     system_log,
 )
 from netdnsmonitor.anthropic_escalator import default_client, make_escalator
@@ -96,6 +97,7 @@ from netdnsmonitor.history import SampleHistory
 from netdnsmonitor.ladder import LadderStep, ladder_for, step_by_name
 from netdnsmonitor.localize import localize
 from netdnsmonitor.log_watcher import NO_EVIDENCE_PREFIX, make_log_watcher
+from netdnsmonitor.manual_checks import PROBE_SETTINGS, anchor_domains
 from netdnsmonitor.mini_window import MiniWindow, mini_text
 from netdnsmonitor.net_stats import ThroughputMeter, read_interface_counters
 from netdnsmonitor.network_profiles import NetworkProfiles, ProfileExecutor
@@ -402,19 +404,6 @@ def build_notifier(config: dict, env: Optional[Mapping[str, str]] = None):
         )
 
     return make_notifier(channels)
-
-
-def anchor_domains(config: dict) -> list[str]:
-    """Return configured names that the learner must never prune.
-
-    A successful reference can help identify a failing learned name.
-    The classifier needs corroborating failures before declaring DNS down.
-    """
-    anchors = list(config.get("domains") or [])
-    control = config.get("control_domain")
-    if control and control not in anchors:
-        anchors.append(control)
-    return list(dict.fromkeys([*anchors, *config.get("dns_controls", [])]))
 
 
 def build_domains_source(
@@ -974,12 +963,13 @@ class NetDnsMonitorApp(rumps.App):
         # Setup and extra observations use only configured targets. Bypass
         # learning, pruning, notifications, incident gates and repairs.
         anchors = anchor_domains(self.config)
+        self._setup_resolver = LimitedResolver(max(1, 2 * len(anchors)))
         self.setup_probe = make_prober(
             external_targets=[tuple(t) for t in self.config["external_targets"]],
             internal_targets=[tuple(t) for t in self.config["internal_targets"]],
             domains=anchors,
             timeout=float(self.config["probe_timeout_seconds"]),
-            resolve_fn=LimitedResolver(max(1, 2 * len(anchors))),
+            resolve_fn=self._setup_resolver,
         )
         self._capture = Capture()
         self.failover = build_failover(self.config)
@@ -2700,6 +2690,8 @@ class NetDnsMonitorApp(rumps.App):
             self._save_peer_record()
         self._refresh_dashboard()
         self._refresh_log_pane()
+        if self._settings is not None and self._settings.window.isVisible():
+            self._settings.set_service_status(service_alerts.availability(self))
 
     def dashboard_actions(self) -> list:
         """The troubleshooting grid for this build: ALL_ACTIONS minus what it lacks.
@@ -2827,6 +2819,7 @@ class NetDnsMonitorApp(rumps.App):
             if self.capabilities.launch_agent_login_item
             else False,
             "app_toggle_claude": consent,
+            "service_alert_status": service_alerts.availability(self),
         }
 
     def handle_settings_action(self, action_id: str) -> None:
@@ -2946,6 +2939,7 @@ class NetDnsMonitorApp(rumps.App):
             self._apply_live_config(fresh)
             if self._settings is not None:
                 self._settings.load(fresh)
+                self._settings.set_service_status(service_alerts.availability(self))
             return "Reloaded from disk."
 
         hidden = self.hidden_setting_keys()
@@ -2964,6 +2958,7 @@ class NetDnsMonitorApp(rumps.App):
         self._apply_live_config(fresh)
         if self._settings is not None:
             self._settings.load(fresh)
+            self._settings.set_service_status(service_alerts.availability(self))
         note = restart_note(updates, previous=previous, restart_hint=self._settings_restart_hint())
         if result["backup"]:
             note += f"\nPrevious config saved as {os.path.basename(result['backup'])}"
@@ -2987,6 +2982,13 @@ class NetDnsMonitorApp(rumps.App):
             "performance_sensitivity",
         )
         changed = any(key in fresh and fresh[key] != self.config.get(key) for key in observed)
+        self.reliability.probe_restart = any(
+            key in fresh and fresh[key] != self.config.get(key) for key in PROBE_SETTINGS
+        )
+        if fresh.get("monitoring_profiles", []) != self.config.get("monitoring_profiles", []):
+            # A pending click belongs to the group displayed, even when an
+            # edit kept its name and changed which checks it would run.
+            self.reliability.previous = None
         self.config.update({k: v for k, v in fresh.items() if k not in NEEDS_RESTART})
         if changed:
             self.reliability.activity.settings_changed(self)
@@ -3106,6 +3108,19 @@ class NetDnsMonitorApp(rumps.App):
         if getattr(self.capabilities, feature):
             return None
         return self.capabilities.unavailable(feature, what)
+
+    def profile_probe(self, dependencies: frozenset[str]) -> dict:
+        """Use only the requested path checks, with the same bounded resolver as setup."""
+        cfg = self.config
+        return make_prober(
+            external_targets=[tuple(t) for t in cfg["external_targets"]]
+            if "internet" in dependencies
+            else [],
+            internal_targets=[],
+            domains=anchor_domains(cfg) if "dns" in dependencies else [],
+            timeout=float(cfg["probe_timeout_seconds"]),
+            resolve_fn=self._setup_resolver,
+        )()
 
     def handle_dashboard_action(self, action_id: str):
         """A button was clicked. Main thread.

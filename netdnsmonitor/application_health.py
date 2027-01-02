@@ -118,17 +118,24 @@ def retest_result(
     refs: dict,
     *,
     config: dict | None = None,
+    dependencies: frozenset[str] = frozenset({"internet", "dns"}),
 ) -> str:
     """Compare a manual test to its original readings, retaining unknowns."""
 
-    def state(value):
+    def state(probe, key):
+        value = probe.get(key)
+        if key == "dns_ok" and value is True and probe.get("dns_notice"):
+            return "partly available"
         return "passed" if value is True else "failed" if value is False else "unknown"
 
     parts = [
-        f"{name} {state(before.get(key))} → {state(after.get(key))}"
+        f"{name} {state(before, key)} → {state(after, key)}"
         for name, key in (("Internet", "external_reachable"), ("DNS", "dns_ok"))
+        if name.lower() in dependencies
     ]
-    lines = [" · ".join(parts), *dns_comparisons(before, after, config, private=True)]
+    lines = [" · ".join(parts)] if parts else []
+    if "dns" in dependencies:
+        lines.extend(dns_comparisons(before, after, config, private=True))
     for i, (token, label) in enumerate(aliases.items()):
 
         def reading(row):

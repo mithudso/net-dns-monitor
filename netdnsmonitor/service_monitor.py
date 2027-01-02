@@ -232,7 +232,7 @@ class ServiceMonitor:
         self._check = check
         self._workers: dict[Target, threading.Thread] = {}
         self._history: dict[tuple[Target, bool], deque] = {}
-        self._identity = None
+        self._identities: dict[bool, tuple] = {}
         self._lock = threading.Lock()
 
     def sample(
@@ -255,9 +255,13 @@ class ServiceMonitor:
             deadline = time.monotonic() + min(timeout, 10.0)
             targets = [_target(item) for item in items]
             identity = (network_id, vpn_connected, tunnel_default, targets)
-            if identity != self._identity:
-                self._history.clear()
-                self._identity = identity
+            if identity != self._identities.get(diagnostic):
+                # VPN state can differ during a manual test. Reset the series
+                # being measured without clearing the other series' baselines.
+                self._history = {
+                    key: series for key, series in self._history.items() if key[1] != diagnostic
+                }
+                self._identities[diagnostic] = identity
             # A targeted diagnostic shares the in-flight limit and keeps
             # independent statistics. Only configured targets are eligible.
             if diagnostic and selected is not None:

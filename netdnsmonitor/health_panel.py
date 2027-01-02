@@ -206,15 +206,24 @@ class HealthPanel:
 
     def _applications(self):
         d = self.data
+        status = d.get("alert_status")
+        alerts = (
+            f"Service alerts now · {status.label} · {status.detail}"
+            if status
+            else "Alerts after two regular failures · "
+            + ("On" if d.get("alerts") else "Off · change in Settings")
+        )
         if not d.get("aliases"):
-            return "Choose application checks in Settings to start tracking response times."
+            return (
+                f"Choose application checks in Settings to start tracking response times.\n{alerts}"
+            )
         if d.get("stat_scope") != self.scope:
-            return "Loading application history…"
+            return f"Loading application history…\n{alerts}"
         selected = self.tokens[self.service.indexOfSelectedItem()]
         label = d.get("labels", {}).get(
             self.scope, "All networks" if self.scope is None else "Unidentified"
         )
-        lines = [f"{label} · last 7 days"]
+        lines = [f"{label} · last 7 days", alerts]
         modes = {
             "regular": "Regular",
             "diagnostic": "Diagnostic",
@@ -266,10 +275,6 @@ class HealthPanel:
                         )
         lines.append(
             "Response includes HTTP replies. Each stage counts completed measurements only. The 95th percentile (p95) shows slower readings."
-        )
-        lines.append(
-            "Alerts after two regular failures · "
-            + ("On" if d.get("alerts") else "Off · change in Settings")
         )
         return "\n".join(lines)
 

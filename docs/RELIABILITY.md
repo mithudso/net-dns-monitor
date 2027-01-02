@@ -59,6 +59,12 @@ lists supporting evidence and limits. **What should I do?** gives a next
 step. **What changed?** includes the recent recap, comparisons and a link
 to individual incidents. The built-in explanations run locally without a model.
 
+**Check setup** shows the result for each configured DNS name and control.
+An aggregate pass can still leave a name failing or unchecked. A result
+expires after two polling intervals or one minute, whichever is longer.
+Changing the connection or probe settings invalidates the result. Repeat
+the check after any required restart.
+
 Under Setup, choose **Installation health** to check the running edition,
 version, build and location. Direct builds compare the login and supervisor
 configuration with the current executable and look for other matching
@@ -220,8 +226,11 @@ Only scheduled observations can establish downtime or confirm recovery.
 A new mark during an existing capture keeps its original sampling deadline.
 Sleep or a change of network leaves the end unconfirmed.
 
-The marker links
-five minutes of available history to the next minute of observations.
+The marker links five minutes of available history to the next minute of
+observations. If the freeze lasts longer, the replay follows scheduled
+readings through **Working again**, including any gaps. The extra probes
+keep their original one-minute limit. Look for **Related** entries in the
+unfiltered picker to inspect overlapping service and network incidents.
 It cannot reconstruct checks missed before you clicked. A read-only
 worker tries the configured address and DNS checks every five seconds.
 It also samples enabled services when permitted. Only one extra connection
@@ -249,8 +258,14 @@ manual tests and incident detection keep their schedules.
 
 Choose **Review incidents** or open **History** and scroll to **Incidents
 and reports**. Pick a period, optionally select a network, then select a
-capture or interruption. Marked windows use the original five minutes before
-and one minute after the marker. The app keeps up to 100 completed or stopped
+capture or interruption. Search by app, failure stage, network label, local
+date (YYYY-MM-DD) or type such as “freeze” or “retest”. Press Return to
+apply all terms together. For example, “Teams TLS” finds the matching
+service even when another application failed at the same time. Select a
+result to preview and export only its evidence. Clear the search to return
+to the period report. Filtering happens before the menu limits.
+
+The app keeps up to 100 completed or stopped
 windows for up to 30 days, even after high-volume measurements roll off.
 An interruption follows the recorded failure through the next successful
 check or break in evidence. The picker lists up to 100 interruptions and
@@ -261,6 +276,13 @@ or an alert without a saved incident cannot select another incident. A replay in
 up to 8,192 timeline events.
 A network change ends the previous observation with recovery unconfirmed.
 Unidentified readings cannot establish a common path, duration or recovery.
+
+When address checks fail, the replay and redacted report show the highest
+counts of nearby Macs reporting access and no access at a failed check.
+Those peaks may come from different checks. A peer can appear repeatedly.
+No reports leave the comparison unknown. A peer with access suggests
+checking this Mac's Wi-Fi, routes and VPN. Several failures suggest checking
+the shared path. Neither observation establishes a cause.
 
 The timeline includes available changes during the preceding five minutes.
 Compare gateway and DNS changes, wake, Wi-Fi roaming, a tunnel route or a
@@ -351,6 +373,13 @@ uncertain. Gaps, missing readings, a VPN pause, sleep and changes of
 network prevent this follow-up. An endpoint response cannot confirm a
 meeting or sign-in worked.
 
+Failures confirmed in one sampling round share a single notification.
+Recoveries in that round share a separate notification. Click to review
+the group, then choose a service to inspect its evidence. **Apps** and
+Settings explain when alerts are off, paused or unavailable. The App Store
+edition cannot identify a network across checks, so application alerts
+are unavailable there. Use **Test again** or individual readings in **Apps**.
+
 The same two failures create an application incident even with alerts
 off. **View incident** opens the first active service incident after it
 has been saved. **Incidents and reports** lists the others. Each replay
@@ -358,8 +387,7 @@ shows the failed stages and concurrent internet checks. Select **Preview**
 to review a summary with numbered services before exporting. Only a
 subsequent scheduled pass in the same continuous sequence confirms
 recovery. Application failures alone add no provider downtime.
-Grouping requires an identified connection, which the App Store edition
-does not provide. Its individual service readings remain available.
+Grouping requires an identified connection.
 
 ### Monitoring profiles
 
@@ -369,6 +397,12 @@ DNS and VPN. Each of up to eight profiles shows its members separately.
 A group can reference a disabled endpoint. Enable that check separately
 to collect readings. Profiles leave network trust, probe scheduling and
 repair policies unchanged.
+
+In Overview, choose **Test Work** for a profile named Work. The app checks
+only the enabled dependencies in that profile, once per selected endpoint.
+The result explains skips such as a missing VPN, a disabled endpoint or
+probe settings waiting for a restart. The test leaves alerts, scheduled
+statistics and recovery decisions unchanged.
 
 When the connection passes but a service fails or stays unusually slow,
 the menu bar shows an app issue count. Check Overview for the specific
@@ -415,12 +449,21 @@ recurring problems and lists problem hours in local time. The latest
 snapshot of each calendar week replaces the earlier one. Turn off weekly
 reports in Settings to stop creating them. There is no automatic delivery.
 
+**Application reliability** ranks services by incidents, then failed checks.
+Each incident requires two linked scheduled failures in the same seven-day
+period. Median recovery measures time from the first failure to a scheduled
+pass. Uncertain and missing recoveries stay separate. Compare the number of
+checks before comparing failure counts. A missing reading cannot confirm
+availability. Reported freezes have their own count and median duration.
+Changes observed on the same network within five minutes before an incident
+or freeze are counted once even when multiple services failed together.
+
 ## Prepare a provider report
 
 Choose a connection above the chart. This filters the chart, Timeline,
 Apps and report measurements. Networks and Weekly compare connections.
-Older incident files lack a network identity. Their search stays global
-and their text is omitted from a single-network export. When the period
+Older incident files lack a network identity. Choose all networks to
+search them. Their text is omitted from a single-network export. When the period
 or its comparison includes multiple identities, choose one to enable
 a preview. Unidentified checks cannot be assigned to a named connection.
 If identification is unavailable, an unscoped report can span connections.

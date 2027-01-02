@@ -13,10 +13,12 @@ from netdnsmonitor import (
     incident_replay,
     notification_links,
     replay,
+    service_alerts,
+    weekly_applications,
 )
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
-from netdnsmonitor.monitoring_profiles import present_profiles
+from netdnsmonitor.monitoring_profiles import ProfileTest, present_profiles
 from netdnsmonitor.repair_history import describe_repairs, repair_label
 from netdnsmonitor.service_monitor import ServiceMonitor, vpn_guidance
 
@@ -34,13 +36,20 @@ def _can_sample(app):
     return bool(profile and profile.can_check_services())
 
 
-def assess_services(monitor, items, network, store, probe, *, diagnostic=False, selected=None):
+def _vpn_flags(store):
     context = {}
     if not store:
         from netdnsmonitor.performance_probe import local_context
 
         context = local_context()
-    flags = {key: context.get(key) for key in ("vpn_connected", "tunnel_default")}
+    return {key: context.get(key) for key in ("vpn_connected", "tunnel_default")}
+
+
+def assess_services(
+    monitor, items, network, store, probe, *, diagnostic=False, selected=None, flags=None
+):
+    if flags is None:
+        flags = _vpn_flags(store)
     subset = {"selected": selected} if selected is not None else {}
     rows = monitor.sample(items, network_id=network, diagnostic=diagnostic, **flags, **subset)
     return rows, vpn_guidance(probe, rows, **flags)
@@ -105,6 +114,7 @@ class Activity:
         self.comparisons_by_app = {}
         self.slow = {}
         self.retest = None
+        self.retest_profile: ProfileTest | None = None
         self.failure_starts = {}
         self._saved_failures = {}
         self.generation = 0
@@ -138,6 +148,7 @@ class Activity:
         self.comparisons_by_app = {}
         self.slow = {}
         self.retest = None
+        self.retest_profile = None
         self.failure_starts.clear()
         self._saved_failures.clear()
         self._service_notices.clear()
@@ -215,6 +226,7 @@ class Activity:
         if network and getattr(profile, "profile", None):
             known[network] = profile.profile.get("label") or known.get(network, "")
         enabled = app.config.get("weekly_reports", True)
+        aliases = timeline.service_ids(app.config.get("service_checks", [])) if reload else {}
         generation = self.generation
         tokens = ()
         if (
@@ -223,8 +235,13 @@ class Activity:
             and app.config.get("performance_enabled")
             and app.config.get("performance_baseline_apps", True)
         ):
-            tokens = tuple(timeline.service_ids(app.config.get("service_checks", [])))
-        closing = [e for e in events if e.result in ("Capture complete", "Capture stopped")]
+            tokens = tuple(aliases)
+        closing = [
+            e
+            for e in events
+            if e.result in ("Capture complete", "Capture stopped")
+            or (e.name == "Symptom" and e.incident_at is not None)
+        ]
         beats = list(app.history.samples)[-360:] if closing else []
 
         def write():
@@ -249,8 +266,10 @@ class Activity:
             labels = timeline.names(self.log.network_keys(now), known)
             rows = self.log.read(now, 30)
             week = ""
-            if enabled and rows:
-                week = health.weekly_report(rows, now, labels=labels)
+            if enabled:
+                week = weekly_applications.report(self.log, now, aliases)
+                if rows:
+                    week = health.weekly_report(rows, now, labels=labels) + "\n\n" + week
                 week = timeline.weekly_snapshot(self.log, now, week)
             advice = health.wifi_advice(rows, network) if network else ""
             warnings = health.warning_summary(rows, network) if network else ""
@@ -357,8 +376,12 @@ class Activity:
                 self._saving_notices.discard(key)
                 if self._selected_notice == key:
                     self._resolve_notice(app)
-                if message and app.config.get("service_alerts"):
-                    app._notify("Application health", message, identifier=key)
+                if (
+                    message
+                    and message[:2] == (self.generation, _identity(app))
+                    and service_alerts.availability(app).active
+                ):
+                    app._notify("Application health", message[2], identifier=key)
             if error:
                 self.failure_starts.clear()
                 self._saved_failures.clear()
@@ -443,7 +466,8 @@ class Activity:
                 self.aliases = aliases
                 self.services, self.service_note = rows, note
                 self.service_at, self.service_key = at, meta[1]
-            notices = self.timeline.samples(
+            uncertain = {token for token, state in self.timeline.streaks.items() if state.uncertain}
+            self.timeline.samples(
                 at,
                 meta[1],
                 aliases,
@@ -453,15 +477,19 @@ class Activity:
             )
             if not extra:
                 self.failure_starts = self.timeline.failure_starts()
-                if app.config.get("service_alerts"):
-                    for message, marker in zip(notices, self.timeline.notice_markers, strict=True):
-                        key = self._service_notices.get(marker) or notification_links.identifier()
-                        self._service_notices[marker] = key
-                        self._notice_links.append((key, marker, message))
+                markers = self.timeline.notice_markers
+                if markers and service_alerts.availability(app, permitted=True).active:
+                    for members, message in service_alerts.batches(
+                        markers, self.failure_starts, uncertain, aliases, rows
+                    ):
+                        key = self._service_notices.get(members) or notification_links.identifier()
+                        self._service_notices[members] = key
+                        target = members[0] if len(members) == 1 else members
+                        self._notice_links.append((key, target, (*meta[:2], message)))
                 self._service_notices = {
-                    marker: key
-                    for marker, key in self._service_notices.items()
-                    if self.failure_starts.get(marker[1]) == marker[0]
+                    members: key
+                    for members, key in self._service_notices.items()
+                    if all(self.failure_starts.get(token) == start for start, token in members)
                 }
             self.flush(app)
         else:
@@ -541,15 +569,17 @@ class Activity:
             return
         cfg = app.config
         network = _identity(app)
-        peers = None
+        peers = peers_failed = None
         if ping.get("network", network) != network:
             ping = {}
         if app.peer_network and cfg["peer_discovery_enabled"]:
-            peers = sum(
-                1
+            replies = [
+                p.get("external_reachable")
                 for p in app.peer_registry.localization_view(fresh_seconds=15)
-                if p["answered"] and p.get("external_reachable") is True
-            )
+                if p["answered"]
+            ]
+            peers = sum(value is True for value in replies)
+            peers_failed = sum(value is False for value in replies)
         if getattr(app.reliability, "performance_key", network) != network:
             app.reliability.performance = {}
             app.reliability.performance_at = 0
@@ -570,6 +600,7 @@ class Activity:
             confirmed=app.state_machine.flap_gate.state == "incident",
             network=network,
             peers=peers,
+            peers_failed=peers_failed,
             event=self.latest_action if self.action_network == network else "",
         )
         row["ping_at"] = ping.get("at")
@@ -643,7 +674,7 @@ class Activity:
                 "Trust this network before checking configured services." if items else ""
             )
 
-    def _measure(self, app, context, probe, diagnostic, selected=None):
+    def _measure(self, app, context, probe, diagnostic, selected=None, flags=None):
         # Two worker slots (manual and automatic), never block AppKit.
         # A collision at the monitor's nonblocking lock would otherwise
         # erase a regular failure streak with a spurious missing reading.
@@ -658,16 +689,17 @@ class Activity:
                 probe,
                 diagnostic=diagnostic,
                 selected=selected,
+                flags=flags,
             )
 
-    def start_retest(self, app, before: dict) -> None:
+    def start_retest(self, app, before: dict, *, profile: ProfileTest | None = None) -> None:
         """Take a diagnostic snapshot without submitting a regular poll."""
         if not self.awake or "retest" in app.reliability.running:
             return
         network = _identity(app)
         generation = self.generation
         items = tuple(app.config.get("service_checks", ()))
-        allowed = bool(items and _can_sample(app))
+        allowed = bool(items and (not profile or profile.services) and _can_sample(app))
         aliases = timeline.service_ids(list(items)) if allowed else {}
         previous = {}
         if (
@@ -681,26 +713,39 @@ class Activity:
         affected = {
             token for token, row in previous.items() if row.get("ok") is False or token in self.slow
         }
+        requested = profile.services if profile else (affected or aliases)
+        targets = {k: v for k, v in aliases.items() if k in requested}
         selected = tuple(
-            item
-            for token, item in zip(aliases, items, strict=False)
-            if not affected or token in affected
+            item for token, item in zip(aliases, items, strict=False) if token in targets
         )
-        targets = {k: v for k, v in aliases.items() if not affected or k in affected}
         context = (generation, network, items)
+        if profile:
+            context = (*context, profile)
 
         def run():
-            probe = app.setup_probe()
+            flags = None
+            if profile:
+                if not self._current_retest(app, context):
+                    return {}, []
+                probe = app.profile_probe(profile.path_checks) if profile.path_checks else {}
+                if "vpn" in profile.dependencies:
+                    flags = _vpn_flags(app.capabilities.is_app_store)
+                    probe.update(flags)
+            else:
+                probe = app.setup_probe()
             rows = []
             if targets:
-                rows, _ = self._measure(app, context, probe, True, selected)
+                rows, _ = self._measure(app, context, probe, True, selected, flags)
             return probe, rows
 
         self.retest = None
+        self.retest_profile = profile
         app.reliability._start("retest", run, (context, before, targets, previous))
 
     def _current_retest(self, app, context):
-        return self.awake and context == (
+        if len(context) > 3 and not context[3].current(app):
+            return False
+        return self.awake and context[:3] == (
             self.generation,
             _identity(app),
             tuple(app.config.get("service_checks", ())),
@@ -712,16 +757,31 @@ class Activity:
             return
         at = time.time()
         network = context[1]
+        profile = context[3] if len(context) > 3 else None
         if error:
-            text = "Test unavailable. No change confirmed."
+            text = (
+                f"{profile.name} · " if profile else ""
+            ) + "Test unavailable. No change confirmed."
             details = ["Test unavailable"]
         else:
             probe, rows = result
+            dependencies = profile.path_checks if profile else frozenset({"internet", "dns"})
             text = application_health.retest_result(
-                before, probe, targets, previous, rows, self.references, config=app.config
+                before,
+                probe,
+                targets,
+                previous,
+                rows,
+                self.references,
+                config=app.config,
+                dependencies=dependencies,
             )
-            details = incident_evidence.diagnostic_lines(before, probe, app.config)
-            if context[2] and not targets:
+            details = incident_evidence.diagnostic_lines(
+                before, probe, app.config, dependencies=dependencies
+            )
+            if profile:
+                text = profile.describe(text, probe, targets, rows, app.capabilities.is_app_store)
+            elif context[2] and not targets:
                 text += "\nApplication checks paused on this network."
             if not network:
                 text += "\nNetwork unidentified. The connection may have changed."
@@ -836,21 +896,30 @@ class Activity:
                     "choose_resilient",
                 ]
         application, services = self.service_status(app)
+        alert_status = service_alerts.availability(app, permitted=application != "Paused")
         data["app_health"] = ""
         data["affected"] = {}
         data["current_incident"] = None
         data["retest"] = ""
         data["retesting"] = "retest" in app.reliability.running
+        data["profile_tests_enabled"] = self.awake and not data["retesting"]
         data["service_current"] = application not in ("Off", "Pending", "Paused", "Unavailable")
         if self.awake:
             actions.append("test_again")
         if data["retesting"]:
-            data["retest"] = "Testing the connection and permitted applications…"
+            data["retest"] = (
+                f"Testing {self.retest_profile.name}…"
+                if self.retest_profile
+                else "Testing the connection and permitted applications…"
+            )
         elif self.retest:
             network, at, text = self.retest
-            if network == _identity(app) and 0 <= time.time() - at <= 300:
+            current = not self.retest_profile or self.retest_profile.current(app)
+            if current and network == _identity(app) and 0 <= time.time() - at <= 300:
                 stamp = time.strftime("%X", time.localtime(at))
                 data["retest"] = f"Diagnostic test at {stamp} · Previous → Retest\n{text}"
+            else:
+                self.retest = self.retest_profile = None
         if data["service_current"]:
             data["app_health"], data["affected"] = application_health.describe(
                 self.aliases, self.services, self.slow, self.timeline.streaks
@@ -901,7 +970,8 @@ class Activity:
                 stat_scope=self.last_scope,
                 comparison=self.comparison,
                 weekly=self.weekly if app.config.get("weekly_reports", True) else "",
-                alerts=app.config.get("service_alerts", False),
+                alerts=alert_status.active,
+                alert_status=alert_status,
                 current_health="\n".join(filter(None, ("Current network", warnings, advice)))
                 if app.config.get("performance_enabled")
                 else "",

@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ 41b30c0 dirty
-<!-- Generated 2027-01-01 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 384 enumerated / 0 deep-read / 384 shallow · partial: census only; no deep cards or executable inventory
+> Source: repository worktree · remote URL omitted @ fcf93f1 dirty
+<!-- Generated 2027-01-02 by scripts/generate_static_dossier.py. Paths from repo root. -->
+> Census: 391 enumerated / 0 deep-read / 391 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -133,6 +133,7 @@
 - "netdnsmonitor/ladder.py" | source | high | shallow. [src: "netdnsmonitor/ladder.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/localize.py" | source | normal | shallow. [src: "netdnsmonitor/localize.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/log_watcher.py" | source | high | shallow. [src: "netdnsmonitor/log_watcher.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/manual_checks.py" | source | ordinary | shallow. [src: "netdnsmonitor/manual_checks.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/mini_window.py" | source | normal | shallow. [src: "netdnsmonitor/mini_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/monitoring_profiles.py" | source | ordinary | shallow. [src: "netdnsmonitor/monitoring_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/net_stats.py" | source | normal | shallow. [src: "netdnsmonitor/net_stats.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -177,6 +178,7 @@
 - "netdnsmonitor/resolution_prober.py" | source | normal | shallow. [src: "netdnsmonitor/resolution_prober.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/router.py" | source | high | shallow. [src: "netdnsmonitor/router.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/router_window.py" | source | normal | shallow. [src: "netdnsmonitor/router_window.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/service_alerts.py" | source | ordinary | shallow. [src: "netdnsmonitor/service_alerts.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/service_monitor.py" | source | high | shallow. [src: "netdnsmonitor/service_monitor.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/service_order.py" | source | high | shallow. [src: "netdnsmonitor/service_order.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/settings_recovery.py" | source | ordinary | shallow. [src: "netdnsmonitor/settings_recovery.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -190,6 +192,7 @@
 - "netdnsmonitor/ui_style.py" | source | high | shallow. [src: "netdnsmonitor/ui_style.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/updates.py" | source | ordinary | shallow. [src: "netdnsmonitor/updates.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/user_notify.py" | source | high | shallow. [src: "netdnsmonitor/user_notify.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/weekly_applications.py" | source | ordinary | shallow. [src: "netdnsmonitor/weekly_applications.py"#L1] Role and importance are retrieval hints. [asserted]
 - "packaging/appstore/PrivacyInfo.xcprivacy" | source | ordinary | shallow. [src: "packaging/appstore/PrivacyInfo.xcprivacy"#L1] Role and importance are retrieval hints. [asserted]
 - "packaging/appstore/entitlements-helper.plist" | config | ordinary | shallow. [src: "packaging/appstore/entitlements-helper.plist"#L1] Role and importance are retrieval hints. [asserted]
 - "packaging/appstore/entitlements.plist" | config | high | shallow. [src: "packaging/appstore/entitlements.plist"#L1] Role and importance are retrieval hints. [asserted]
@@ -306,11 +309,13 @@
 - "tests/test_flap_gate.py" | test | ordinary | shallow. [src: "tests/test_flap_gate.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_fleet.py" | test | ordinary | shallow. [src: "tests/test_fleet.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_forensic_log.py" | test | ordinary | shallow. [src: "tests/test_forensic_log.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_freeze_replay.py" | test | ordinary | shallow. [src: "tests/test_freeze_replay.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_freeze_shortcut.py" | test | ordinary | shallow. [src: "tests/test_freeze_shortcut.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_graphs.py" | test | ordinary | shallow. [src: "tests/test_graphs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_guided_settings.py" | test | ordinary | shallow. [src: "tests/test_guided_settings.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_health_panel.py" | test | ordinary | shallow. [src: "tests/test_health_panel.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_history.py" | test | ordinary | shallow. [src: "tests/test_history.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_history_search.py" | test | ordinary | shallow. [src: "tests/test_history_search.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_incident_evidence.py" | test | ordinary | shallow. [src: "tests/test_incident_evidence.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_incident_history.py" | test | ordinary | shallow. [src: "tests/test_incident_history.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_incident_timeline.py" | test | ordinary | shallow. [src: "tests/test_incident_timeline.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -331,6 +336,7 @@
 - "tests/test_maintenance_resume_shell.py" | test | high | shallow. [src: "tests/test_maintenance_resume_shell.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_maintenance_resume_tooling.py" | test | high | shallow. [src: "tests/test_maintenance_resume_tooling.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_maintenance_tooling_regressions.py" | test | high | shallow. [src: "tests/test_maintenance_tooling_regressions.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_manual_checks.py" | test | ordinary | shallow. [src: "tests/test_manual_checks.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_mini_window.py" | test | ordinary | shallow. [src: "tests/test_mini_window.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_monitoring_profiles.py" | test | ordinary | shallow. [src: "tests/test_monitoring_profiles.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_net_stats.py" | test | ordinary | shallow. [src: "tests/test_net_stats.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -383,6 +389,7 @@
 - "tests/test_ui_windows.py" | test | ordinary | shallow. [src: "tests/test_ui_windows.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_updates.py" | test | ordinary | shallow. [src: "tests/test_updates.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_user_notify.py" | test | ordinary | shallow. [src: "tests/test_user_notify.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_weekly_applications.py" | test | ordinary | shallow. [src: "tests/test_weekly_applications.py"#L1] Role and importance are retrieval hints. [asserted]
 - "unbound/MAINTENANCE.md" | docs | ordinary | shallow. [src: "unbound/MAINTENANCE.md"#L1] Role and importance are retrieval hints. [asserted]
 - "unbound/install.sh" | source | ordinary | shallow. [src: "unbound/install.sh"#L1] Role and importance are retrieval hints. [asserted]
 - "unbound/pf_unbound.conf" | config | ordinary | shallow. [src: "unbound/pf_unbound.conf"#L1] Role and importance are retrieval hints. [asserted]

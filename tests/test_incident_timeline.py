@@ -336,6 +336,8 @@ def test_settings_change_invalidates_pending_checks_even_after_reselecting_teams
 @pytest.mark.parametrize("enabled", [False, True])
 def test_only_two_regular_failures_then_recovery_can_alert(app, service_feed, enabled):
     alerts = []
+    app.capabilities.is_app_store = False
+    app.profiles.trusted = True
     app._notify = lambda title, body, **kwargs: alerts.append((title, body))
     app.config["service_alerts"] = enabled
     service_feed(0, False)
