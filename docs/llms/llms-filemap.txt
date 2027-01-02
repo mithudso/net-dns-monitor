@@ -1,7 +1,7 @@
 # net-dns-monitor — complete source census with shallow cards
-> Source: repository worktree · remote URL omitted @ fcf93f1 dirty
+> Source: repository worktree · remote URL omitted @ 21ca073 dirty
 <!-- Generated 2027-01-02 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 391 enumerated / 0 deep-read / 391 shallow · partial: census only; no deep cards or executable inventory
+> Census: 395 enumerated / 0 deep-read / 395 shallow · partial: census only; no deep cards or executable inventory
 
 - ".editorconfig" | source | ordinary | shallow. [src: ".editorconfig"#L1] Role and importance are retrieval hints. [asserted]
 - ".env.example" | source | ordinary | shallow. [src: ".env.example"#L1] Role and importance are retrieval hints. [asserted]
@@ -117,7 +117,9 @@
 - "netdnsmonitor/fleet_server.py" | source | high | shallow. [src: "netdnsmonitor/fleet_server.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/fleet_store.py" | source | high | shallow. [src: "netdnsmonitor/fleet_store.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/forensic_log.py" | source | normal | shallow. [src: "netdnsmonitor/forensic_log.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/freeze_evidence.py" | source | ordinary | shallow. [src: "netdnsmonitor/freeze_evidence.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/freeze_shortcut.py" | source | ordinary | shallow. [src: "netdnsmonitor/freeze_shortcut.py"#L1] Role and importance are retrieval hints. [asserted]
+- "netdnsmonitor/freeze_tags.py" | source | ordinary | shallow. [src: "netdnsmonitor/freeze_tags.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/graphs.py" | source | normal | shallow. [src: "netdnsmonitor/graphs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/headless.py" | source | high | shallow. [src: "netdnsmonitor/headless.py"#L1] Role and importance are retrieval hints. [asserted]
 - "netdnsmonitor/health_panel.py" | source | high | shallow. [src: "netdnsmonitor/health_panel.py"#L1] Role and importance are retrieval hints. [asserted]
@@ -309,7 +311,9 @@
 - "tests/test_flap_gate.py" | test | ordinary | shallow. [src: "tests/test_flap_gate.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_fleet.py" | test | ordinary | shallow. [src: "tests/test_fleet.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_forensic_log.py" | test | ordinary | shallow. [src: "tests/test_forensic_log.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_freeze_evidence.py" | test | ordinary | shallow. [src: "tests/test_freeze_evidence.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_freeze_replay.py" | test | ordinary | shallow. [src: "tests/test_freeze_replay.py"#L1] Role and importance are retrieval hints. [asserted]
+- "tests/test_freeze_review.py" | test | ordinary | shallow. [src: "tests/test_freeze_review.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_freeze_shortcut.py" | test | ordinary | shallow. [src: "tests/test_freeze_shortcut.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_graphs.py" | test | ordinary | shallow. [src: "tests/test_graphs.py"#L1] Role and importance are retrieval hints. [asserted]
 - "tests/test_guided_settings.py" | test | ordinary | shallow. [src: "tests/test_guided_settings.py"#L1] Role and importance are retrieval hints. [asserted]

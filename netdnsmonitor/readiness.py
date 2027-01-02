@@ -12,6 +12,7 @@ from itertools import pairwise
 from statistics import median
 
 from netdnsmonitor.observations import INTERRUPTED, OBSERVED, continuous, number
+from netdnsmonitor.replay import peer_comparison
 
 # Heuristic comfort and severe ranges for RTT (ms), variation between sampled
 # RTTs (ms), rolling ping loss (%) and DNS time (ms). The weakest measured
@@ -182,19 +183,28 @@ def assess(
         conflicts = []
         if latest.get("lan") == 1:
             conflicts.append("The local target answered.")
-        if latest.get("peers"):
-            conflicts.append("A nearby Mac reported access.")
+        peers = peer_comparison([latest])
+        if peers:
+            if peers.reachable:
+                conflicts.append(peers.counts + ".")
+            else:
+                evidence += " " + peers.counts + "."
+            conflicts.append("Nearby reports cannot identify the cause.")
         if rtt is not None:
             conflicts.append("A ping target replied.")
         return Assessment(
             scores,
-            "Possible local link or router issue"
+            peers.hint
+            if peers
+            else "Possible local link or router issue"
             if local
             else "Trouble reaching external addresses",
             evidence,
             " ".join(conflicts)
             or "These checks alone cannot identify the responsible device or provider.",
-            "Check this Mac’s link, then compare another device on the same network.",
+            peers.step
+            if peers
+            else "Check this Mac’s link, then compare another device on the same network.",
             cause_confidence="Medium" if repeated and not conflicts else "Low",
         )
     if status in ("dns", "degraded"):

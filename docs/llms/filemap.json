@@ -912,12 +912,28 @@
     "provenance": "[src: \"netdnsmonitor/forensic_log.py\"#L1]"
   },
   {
+    "path": "netdnsmonitor/freeze_evidence.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/freeze_evidence.py\"#L1]"
+  },
+  {
     "path": "netdnsmonitor/freeze_shortcut.py",
     "role": "source",
     "importance": "ordinary",
     "read_depth": "shallow",
     "purpose": "Filename-based source retrieval entry. [asserted]",
     "provenance": "[src: \"netdnsmonitor/freeze_shortcut.py\"#L1]"
+  },
+  {
+    "path": "netdnsmonitor/freeze_tags.py",
+    "role": "source",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based source retrieval entry. [asserted]",
+    "provenance": "[src: \"netdnsmonitor/freeze_tags.py\"#L1]"
   },
   {
     "path": "netdnsmonitor/graphs.py",
@@ -2448,12 +2464,28 @@
     "provenance": "[src: \"tests/test_forensic_log.py\"#L1]"
   },
   {
+    "path": "tests/test_freeze_evidence.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_freeze_evidence.py\"#L1]"
+  },
+  {
     "path": "tests/test_freeze_replay.py",
     "role": "test",
     "importance": "ordinary",
     "read_depth": "shallow",
     "purpose": "Filename-based test retrieval entry. [asserted]",
     "provenance": "[src: \"tests/test_freeze_replay.py\"#L1]"
+  },
+  {
+    "path": "tests/test_freeze_review.py",
+    "role": "test",
+    "importance": "ordinary",
+    "read_depth": "shallow",
+    "purpose": "Filename-based test retrieval entry. [asserted]",
+    "provenance": "[src: \"tests/test_freeze_review.py\"#L1]"
   },
   {
     "path": "tests/test_freeze_shortcut.py",

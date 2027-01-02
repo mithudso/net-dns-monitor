@@ -1,7 +1,7 @@
 # net-dns-monitor — small retrieval guide
-> Source: repository worktree · remote URL omitted @ fcf93f1 dirty
+> Source: repository worktree · remote URL omitted @ 21ca073 dirty
 <!-- Generated 2027-01-02 by scripts/generate_static_dossier.py. Paths from repo root. -->
-> Census: 391 enumerated / 0 deep-read / 391 shallow · partial: census only; no deep cards or executable inventory
+> Census: 395 enumerated / 0 deep-read / 395 shallow · partial: census only; no deep cards or executable inventory
 
 - Product/setup: README.md. [src: README.md#L1]
 - Agent constraints and verification: CLAUDE.md. [src: CLAUDE.md#L1]

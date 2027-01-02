@@ -15,18 +15,30 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from netdnsmonitor import forensic_log, incident_replay, incident_timeline, isp_pdf, observations
+from netdnsmonitor import (
+    forensic_log,
+    freeze_tags,
+    incident_replay,
+    incident_timeline,
+    isp_pdf,
+    observations,
+)
 from netdnsmonitor.activity import Activity
 from netdnsmonitor.incident_history import summarize
 from netdnsmonitor.inspection import add_guidance
-from netdnsmonitor.manual_checks import Scope, SetupResult
-from netdnsmonitor.monitoring_profiles import profile_for_action
+from netdnsmonitor.manual_checks import Scope, SetupResult, dns_status
+from netdnsmonitor.monitoring_profiles import profile_for_action, profile_ids
 from netdnsmonitor.performance import PerformanceMonitor
 from netdnsmonitor.report_storage import _atomic_write
 
 
 def _reading(value):
     return "Passed" if value is True else "Failed" if value is False else "No reading"
+
+
+def _dns_reading(probe: dict) -> str:
+    state = dns_status(probe)
+    return state.capitalize() if state != "unknown" else "No reading"
 
 
 def _write(path: Path, text: str):
@@ -66,7 +78,7 @@ def _summary(app, performance):
         probe = {}
     external, dns = probe.get("external_reachable"), probe.get("dns_ok")
     ping = _ping(app)
-    evidence = f"Internet by address · {_reading(external)}   DNS · {_reading(dns)}"
+    evidence = f"Internet by address · {_reading(external)}   DNS · {_dns_reading(probe)}"
     if ping.get("loss_pct") is not None:
         evidence += f"   Ping loss · {ping['loss_pct']:g}%"
     verdict = app.fault_verdict
@@ -113,9 +125,15 @@ def _summary(app, performance):
         evidence += "\n" + verdict["summary"] + ". " + verdict["reason"]
     if probe.get("dns_notice") and not stale and not error:
         evidence += "\n" + probe["dns_notice"]
-        if external is True and dns is True:
-            headline = "Internet works · individual names need attention"
-            step = "Review the affected names below and compare on another device."
+    if (
+        not stale
+        and not error
+        and external is True
+        and dns is True
+        and dns_status(probe) != "passed"
+    ):
+        headline = "Internet works · individual names need attention"
+        step = "Review the affected names below and compare on another device."
     stamp = (
         time.strftime("%X", time.localtime(app._last_poll_at))
         if app._last_poll_at is not None
@@ -169,7 +187,7 @@ def _network(app):
         ("LAN peers", peer),
         ("Router / LAN target", _reading(probe.get("internal_reachable"))),
         ("Internet", _reading(probe.get("external_reachable"))),
-        ("DNS", _reading(probe.get("dns_ok"))),
+        ("DNS", _dns_reading(probe)),
         ("Backup", _reading(backup) if app.failover else "Not configured"),
     ]
 
@@ -320,6 +338,7 @@ class ReliabilityController:
         marker = filters[3] if len(filters) > 3 else None
         labels = dict(self.activity.labels)
         aliases = incident_timeline.service_ids(app.config.get("service_checks", []))
+        aliases.update(profile_ids(app.config.get("monitoring_profiles", [])))
 
         def read():
             now = datetime.now(timezone.utc)
@@ -431,11 +450,38 @@ class ReliabilityController:
         if not self._start("history", *request):
             self.pending_history = request
 
+    def _save_freeze_tag(self, app):
+        pages = app._dashboard.pages
+        marker = pages.tag_key
+        if not marker or marker[0] != pages._marker() or "freeze_tag" in self.running:
+            return
+        try:
+            label = freeze_tags.normalize(str(pages.app_name.stringValue()))
+        except ValueError:
+            pages.history_status.setStringValue_(
+                "Enter an app name of up to 48 characters without a URL or path."
+            )
+            return
+        log = self.activity.log
+
+        def write():
+            now = time.time()
+            freeze_tags.save(log, marker, label, now)
+            return freeze_tags.summary(log, now)
+
+        self.review = None
+        self.generation += 1
+        pages.filters_changed()
+        pages.history_status.setStringValue_("Saving this freeze on this Mac…")
+        self._start("freeze_tag", write, pages.history_filters())
+
     def handle(self, app, action):
         cfg = app.config
         policy = getattr(app.state_machine, "policy", None)
         if action in ("history_refresh", "history_preview"):
             self._request_history(app, action == "history_preview")
+        elif action == "save_freeze_tag":
+            self._save_freeze_tag(app)
         elif action == "test_again" or action.startswith("test_profile_"):
             profile = None
             if action != "test_again":
@@ -595,6 +641,20 @@ class ReliabilityController:
                 if name == "services" and hasattr(app, "_refresh_title"):
                     app._refresh_title()
                 continue
+            if name == "freeze_tag":
+                if not error:
+                    self.activity.tag_revision += 1
+                    self.activity.freeze_counts = result
+                if app._dashboard.history_filters() == meta:
+                    if error:
+                        app._dashboard.set_overview(
+                            {
+                                "history_status": "Could not save the app. Refresh this incident and try again."
+                            }
+                        )
+                    else:
+                        self._request_history(app, False)
+                continue
             if name == "repair" and isinstance(meta, tuple):
                 meta, network = meta
                 # Policy returns the named step and its outcome only if approval
@@ -624,6 +684,7 @@ class ReliabilityController:
                 data = {
                     "history_status": f"History unavailable ({error})",
                     "preview": None,
+                    "freeze_tag": None,
                     "preview_filters": filters,
                 }
                 if not error:
@@ -631,6 +692,7 @@ class ReliabilityController:
                         history=result["history"],
                         history_status=result["history_status"],
                         captures=result.get("captures", []),
+                        freeze_tag=result.get("freeze_tag"),
                     )
                     if preview and result["preview"]:
                         data["preview"] = result["preview"]

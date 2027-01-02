@@ -8,6 +8,7 @@ from statistics import median
 
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor.incident_evidence import dns_comparisons
+from netdnsmonitor.manual_checks import dns_status
 from netdnsmonitor.observations import DAY, Log, number
 
 # The presets check one endpoint each. Do not infer app roles from a
@@ -123,9 +124,9 @@ def retest_result(
     """Compare a manual test to its original readings, retaining unknowns."""
 
     def state(probe, key):
+        if key == "dns_ok":
+            return dns_status(probe, config)
         value = probe.get(key)
-        if key == "dns_ok" and value is True and probe.get("dns_notice"):
-            return "partly available"
         return "passed" if value is True else "failed" if value is False else "unknown"
 
     parts = [

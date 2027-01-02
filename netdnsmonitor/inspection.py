@@ -201,7 +201,9 @@ def add_guidance(app, data):
             "approve_repair" not in data.get("actions", ())
             and data.get("confidence") != "Pending confirmation"
         ):
-            if data["next_step"].startswith("No action needed."):
+            if data["next_step"].startswith(
+                ("No action needed.", "Check the active link and router.")
+            ):
                 data["next_step"] = result.next_step
             elif result.next_step != data["next_step"]:
                 data["reasoning"] += "\n" + result.next_step

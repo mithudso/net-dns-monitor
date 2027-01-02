@@ -12,7 +12,7 @@ from collections.abc import Callable
 from functools import cache
 from typing import Any
 
-from netdnsmonitor import ui_style
+from netdnsmonitor import freeze_tags, ui_style
 from netdnsmonitor.activity_chart import ActivityPanel
 from netdnsmonitor.health_panel import HealthPanel
 from netdnsmonitor.monitoring_profiles import TEST_BUTTONS
@@ -30,6 +30,10 @@ OPTIONAL = {
     "view_incident": (
         "View incident",
         "Open the first current application incident in History. Review before exporting.",
+    ),
+    "view_freeze": (
+        "View this freeze",
+        "Review your last completed freeze, label the affected app and compare the readings.",
     ),
     "mark_stall": (
         "I'm having a problem",
@@ -248,6 +252,9 @@ class DashboardPages:
             ).setHidden_(True)
         self.retest = self._label(p, "", 14)
         self.current_incident = None
+        self.completed_freeze = None
+        self.freeze_summary = self._label(p, "", 15)
+        self.freeze_summary.setHidden_(True)
         self.path_title = self._label(p, "Connection estimates · network path only", 14, muted=True)
         self.power = self._label(p, "", 13, muted=True)
         self.readiness = [self._label(p, "", 14, strong=True) for _ in range(4)]
@@ -411,6 +418,20 @@ class DashboardPages:
         self._button(
             p, "focus_incident", "Show on timeline", "Zoom to the selected incident."
         ).setHidden_(True)
+        self.tag_key = None
+        self.app_label = self._label(p, "Affected app", 13, strong=True)
+        self.app_name = self._wire(
+            p,
+            self.a.NSComboBox.alloc().init(),
+            "tag_freeze",
+            "Affected app",
+            "Optional local app name. Clear the name and save to remove it. Never included in exports.",
+        )
+        self.app_name.addItemsWithObjectValues_(list(freeze_tags.SUGGESTIONS))
+        self.app_name.setCompletes_(True)
+        self.app_name.setPlaceholderString_("Choose or type a name")
+        self._button(p, "save_freeze_tag", "Save app", "Store this label on this Mac only.")
+        self._show_tag(None)
         self.markers = []
         self._captures([])
         self.period = self._segments(
@@ -423,7 +444,7 @@ class DashboardPages:
             self.a.NSTextField.alloc().init(),
             "history_search",
             "Search incidents",
-            "Search by app, stage, network, local date (YYYY-MM-DD) or incident type. Press Return to apply.",
+            "Search by app, profile, stage, network, local date (YYYY-MM-DD) or incident type. Press Return to apply.",
         )
         self.query.setPlaceholderString_("App, stage, network or date")
         self.query.setBezelStyle_(self.a.NSTextFieldRoundedBezel)
@@ -453,6 +474,12 @@ class DashboardPages:
         i = self.replay.indexOfSelectedItem()
         return self.markers[i] if 0 <= i < len(self.markers) else None
 
+    def _show_tag(self, tag):
+        self.tag_key = tag[0] if tag else None
+        self.app_name.setStringValue_(tag[1] if tag else "")
+        for view in (self.app_label, self.app_name, self.buttons["save_freeze_tag"]):
+            view.setHidden_(not tag)
+
     def _captures(self, entries):
         previous = self._marker()
         self.capture_query = str(self.query.stringValue()).strip() if hasattr(self, "query") else ""
@@ -479,6 +506,8 @@ class DashboardPages:
         return (*pair, self.health.scope) if self.health.scope else pair
 
     def filters_changed(self) -> None:
+        if self.tag_key and self._marker() != self.tag_key[0]:
+            self._show_tag(None)
         self.pending_preview = self.reviewed = None
         self.buttons["history_export"].setEnabled_(False)
         self.buttons["export_pdf"].setEnabled_(False)
@@ -502,6 +531,7 @@ class DashboardPages:
 
     def select_incident(self, marker, name, network) -> None:
         """Use the original saved marker, even if the current network differs."""
+        self._show_tag(None)
         self.filters_changed()
         self.health.network.selectItemAtIndex_(
             self.health.keys.index(network) if network in self.health.keys else 0
@@ -518,6 +548,13 @@ class DashboardPages:
 
     def action(self, identifier: str) -> str | None:
         """Return the app action, or handle presentation-only updates here."""
+        if identifier == "view_freeze":
+            if self.completed_freeze and not self.buttons[identifier].isHidden():
+                self.select_incident(*self.completed_freeze)
+            return None
+        if identifier == "tag_freeze":
+            # Selecting a suggestion is an edit. Only Save app commits it.
+            return None
         if identifier == "view_incident":
             if not self.current_incident or self.buttons[identifier].isHidden():
                 return None
@@ -553,6 +590,9 @@ class DashboardPages:
         if identifier.startswith("activity_"):
             self.activity.action(identifier)
             self.health.refresh()
+            return None
+        if identifier == "health_weekly":
+            self.health.open_weekly_incident()
             return None
         if identifier.startswith("health_"):
             if identifier == "health_network":
@@ -619,10 +659,15 @@ class DashboardPages:
             data = {
                 key: value
                 for key, value in data.items()
-                if key not in ("preview", "history", "history_status", "captures")
+                if key not in ("preview", "history", "history_status", "captures", "freeze_tag")
             }
         if "captures" in data:
             self._captures(data["captures"])
+        if "freeze_tag" in data:
+            tag = data["freeze_tag"]
+            self._show_tag(tag if tag and self._marker() == tag[0][0] else None)
+        if "completed_freeze" in data:
+            self.completed_freeze = data["completed_freeze"]
         if "current_incident" in data:
             self.current_incident = data["current_incident"]
         if "retesting" in data:
@@ -681,6 +726,7 @@ class DashboardPages:
             )
         for key in (
             "app_health",
+            "freeze_summary",
             "monitoring_profiles",
             "retest",
             "forecast",
@@ -856,9 +902,12 @@ class DashboardPages:
         y = _paragraph(self.confidence, 0, y + 5, width) + 8
         if not self.forecast.isHidden():
             y = _paragraph(self.forecast, 0, y, width) + 8
+        if not self.freeze_summary.isHidden():
+            y = _paragraph(self.freeze_summary, 0, y, width) + 8
         y = self._row(
             (
                 "test_again",
+                "view_freeze",
                 "view_incident",
                 "what_happened",
                 "mark_stall",
@@ -944,6 +993,10 @@ class DashboardPages:
         if not focus.isHidden():
             _place(focus, width - 172, y, 172, 32)
         y = _place(self.replay, 0, y, width if focus.isHidden() else width - 180, 32) + 6
+        if not self.app_name.isHidden():
+            _place(self.app_label, 0, y + 5, 105, 24)
+            _place(self.app_name, 108, y + 2, width - 234, 30)
+            y = _place(self.buttons["save_freeze_tag"], width - 116, y, 116, 32) + 6
         stacked = width < 680
         search_width = width if stacked else width - 365
         _place(self.query, 0, y + 1, search_width - 130, 30)

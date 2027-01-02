@@ -1012,3 +1012,33 @@ packaging checks. Kept the installed app and its settings unchanged.
 Delivery checkpoint for this commit is to verify the pull request checks,
 merge the tested changes, compare the master tree and close the project task.
 Public release and App Store submission are separate operations.
+
+## v51 - 2027-01-02 - Freeze diagnosis and incident continuity
+
+Delta: 1
+
+Version 1.8 adds a diagnosis and an exact replay shortcut after Working
+again is saved. The comparison separates up to five minutes before, the
+reported interval and the following minute. The heartbeat buffer is bounded.
+Only continuous scheduled readings establish measured downtime. Anonymous
+peer evidence distinguishes mixed reports from a possible shared failure.
+
+An affected app label is optional and local. The user can edit, clear and
+search it. The current weekly view recalculates label counts without copying
+them into exports or saved weekly snapshots. Profile tests persist outcomes
+and skip reasons, including when all dependencies were unavailable. Partial
+DNS results remain visible through reports and repair follow-up. Confirmed
+app incidents count once at the second failure across weekly boundaries.
+The weekly selector links to the original measurements. Local dates apply
+to episodes, actions and replays. Provider period exports keep UTC times.
+
+A SQLite regression exposed missing event text in repair comparison.
+Nullable labels are now ignored. The integrated application suite passed
+3,944 cases with one optional supervisor comparison skipped. The separate
+DevSearch and storefront suites passed 70 and 10 cases. Ruff, formatting,
+documentation paths and collected counts passed. Ad hoc Free and Premium
+1.8 (10) and sandbox 1.8 (11) builds completed. No production release,
+installation, live probes or App Store submission.
+
+Delivery checkpoint for this commit is to confirm package behavior, final
+pull request checks, the merged master tree and project task closure.

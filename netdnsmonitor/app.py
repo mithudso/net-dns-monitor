@@ -1422,6 +1422,7 @@ class NetDnsMonitorApp(rumps.App):
     def _capture_tick(self, _sender=None, *, mark=False):
         try:
             # Process queued power events before accepting or starting work.
+            previous_review = self.reliability.activity.freeze_review
             self.reliability.drain(self)
             activity = self.reliability.activity
             if mark:
@@ -1437,6 +1438,9 @@ class NetDnsMonitorApp(rumps.App):
                 title += "   ⌃⌥⌘F"
             if self._stall_item.title != title:
                 self._stall_item.title = title
+            self._freeze_review_item._menuitem.setHidden_(not activity.current_freeze())
+            if activity.freeze_review is not previous_review and self._dashboard:
+                self.reliability.refresh(self, force=True)
         except Exception as exc:  # noqa: BLE001 - keep both timers and the menu usable
             self.last_tick_error = type(exc).__name__
             self.reliability.message = "Connectivity capture unavailable."
@@ -3552,6 +3556,8 @@ class NetDnsMonitorApp(rumps.App):
         """
         caps = self.capabilities
         self._stall_item = rumps.MenuItem("I'm having a problem", callback=self.mark_stall)
+        self._freeze_review_item = rumps.MenuItem("View this freeze", callback=self.show_freeze)
+        self._freeze_review_item._menuitem.setHidden_(True)
         items: list = [
             # Readouts first: they carry no callback, so they read as a status
             # header rather than as choices.
@@ -3561,6 +3567,7 @@ class NetDnsMonitorApp(rumps.App):
             # item is easy to miss on a notched menu bar, which is why it leads.
             "Open dashboard",
             self._stall_item,
+            self._freeze_review_item,
             rumps.MenuItem("What just happened?", callback=self.show_recap),
         ]
         if caps.remediation_editor:
@@ -3846,6 +3853,12 @@ class NetDnsMonitorApp(rumps.App):
         self._capture_tick(mark=True)
         if self._dashboard:
             self.reliability.refresh(self, force=True)
+
+    def show_freeze(self, _sender=None):
+        saved = self.reliability.activity.current_freeze()
+        if saved:
+            self.open_dashboard()
+            self._dashboard.pages.select_incident(*saved)
 
     def show_recap(self, _sender=None):
         self.open_dashboard()

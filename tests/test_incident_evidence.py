@@ -38,12 +38,13 @@ def test_partial_dns_retest_and_individual_names_are_local_only(owner):
     ctrl.refresh(owner, force=True)
     click(owner, "test_again")
     _, stamp, live = ctrl.activity.retest
-    assert "DNS passed → passed" in live
+    assert "DNS partly available → partly available" in live
     assert "Name private.work · timeout → timeout" in live
     assert "Control control.test · resolved → resolved" in live
     assert "Name untested.work · lookup unavailable → not checked" in live
     assert "learned.work" not in live
     exported = review(ctrl.activity.log, stamp)["preview"]
+    assert "DNS · partly available to partly available" in exported
     assert "Name 1 · timeout to timeout" in exported
     assert isp_pdf.render(exported).startswith(b"%PDF")
     assert "Control 3 · resolved to resolved" in exported
@@ -250,3 +251,63 @@ def test_unknown_vpn_and_missing_router_are_not_disconnects():
     current = evidence.link_state(None, {})
     old = dict(current, vpn=True, gateway="abc", tunnel=True)
     assert evidence.changes(old, current, False) == []
+
+
+def test_profile_check_and_test_allowlists_reject_arbitrary_saved_text():
+    at = time.time()
+    events = [
+        Event(at, "home", "Profile test", "secret.test", "profile-" + "a" * 64),
+        Event(at, "home", "Profile test", "Incomplete", "unknown.test"),
+        Event(at, "home", "Profile check", "custom private note", "secret.test"),
+        Event(at, "home", "Profile check", "VPN unmeasured · secret.test"),
+    ]
+    assert not evidence.context_lines(events, at, "", {})
+
+
+def test_legacy_partial_dns_replay_corrects_summary_using_only_same_test(tmp_path):
+    at = time.time() - 30
+    log = observations.Log(tmp_path / "archive.db")
+    events = [
+        Event(at, "home", "Test again", "DNS · passed → passed"),
+        Event(at, "home", "Test again", "Name 1 · resolved → timeout"),
+        Event(at, "home", "Test again", "Control 2 · resolved → resolved"),
+        Event(at + 10, "home", "Test again", "DNS · passed → passed"),
+        Event(at + 10, "home", "Test again", "Name 1 · resolved → resolved"),
+        Event(at, "other", "Test again", "Name 1 · timeout → resolved"),
+    ]
+    incident_timeline.Timeline(log).save(events, time.time())
+    result = incident_replay.read(
+        log, time.time(), 30, "home", at, {}, {}, preview=True, query="DNS partly"
+    )
+    assert [marker for marker, _ in result["captures"]] == [at]
+    assert "DNS · passed → partly available" in result["history"]
+    assert "DNS · passed to partly available" in result["preview"]
+    assert "DNS · passed to passed" not in result["preview"]
+    assert "DNS · passed to passed" in review(log, at + 10)["preview"]
+    assert "DNS · passed → partly available" in incident_timeline.transitions(events, {})[0][1]
+    assert events[0].result == "DNS · passed → passed"
+
+
+@pytest.mark.parametrize("ping_down", [False, True])
+def test_partial_dns_after_repair_requires_two_fully_passing_checks(ping_down):
+    from netdnsmonitor.repair_history import describe_repairs
+
+    def reading(at, state):
+        probe = dict(
+            external_reachable=True, dns_ok=True, dns_details={"test": "resolved", "second": state}
+        )
+        return observations.reading(
+            at, 30, probe, dict(down=ping_down), {}, confirmed=True, network="home"
+        )
+
+    rows = [
+        dict(reading(0, "timeout"), event="Repair · 1 attempted · DNS flush"),
+        reading(30, "timeout"),
+        reading(60, "timeout"),
+    ]
+    assert rows[-1]["status"] == "degraded"
+    assert "0 followed by recovery" in describe_repairs(rows, 60, {})["home"]
+    rows.append(reading(90, "resolved"))
+    assert "0 followed by recovery" in describe_repairs(rows, 90, {})["home"]
+    rows.append(reading(120, "resolved"))
+    assert "1 followed by recovery" in describe_repairs(rows, 120, {})["home"]

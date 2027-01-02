@@ -9,6 +9,8 @@ from collections import deque
 
 from netdnsmonitor import (
     application_health,
+    freeze_evidence,
+    freeze_tags,
     incident_evidence,
     incident_replay,
     notification_links,
@@ -90,6 +92,7 @@ class Activity:
         self.insights = {}
         self.last_scope = None
         self.weekly = ""
+        self.weekly_links = []
         self.comparison = ""
         self.service_stats = {}
         self.service_refresh = 0
@@ -120,6 +123,11 @@ class Activity:
         self.generation = 0
         self.notified = {}
         self.freeze = None
+        self.freeze_review = None
+        self.freeze_counts = ""
+        self.tag_revision = 0
+        self._last_end = self._pending_review = None
+        self._followups = deque(maxlen=64)
         self.link_state = {}
         self.last_roam = None
         self._notice_links = deque(maxlen=512)
@@ -227,6 +235,7 @@ class Activity:
             known[network] = profile.profile.get("label") or known.get(network, "")
         enabled = app.config.get("weekly_reports", True)
         aliases = timeline.service_ids(app.config.get("service_checks", [])) if reload else {}
+        tag_revision = self.tag_revision
         generation = self.generation
         tokens = ()
         if (
@@ -242,7 +251,12 @@ class Activity:
             if e.result in ("Capture complete", "Capture stopped")
             or (e.name == "Symptom" and e.incident_at is not None)
         ]
-        beats = list(app.history.samples)[-360:] if closing else []
+        # Revisit the saved window once there has been time to measure
+        # the return to service. Do not duplicate the user's closing event.
+        last_poll = max((row["at"] for row in batch if row.get("cadence")), default=0)
+        due = [e for e in self._followups if last_poll >= e.at + freeze_evidence.AFTER_SECONDS]
+        closing.extend(e for e in due if e not in closing)
+        beats = list(app.history.samples) if closing else []
 
         def write():
             self.log.append(batch)
@@ -266,8 +280,9 @@ class Activity:
             labels = timeline.names(self.log.network_keys(now), known)
             rows = self.log.read(now, 30)
             week = ""
+            weekly_links = []
             if enabled:
-                week = weekly_applications.report(self.log, now, aliases)
+                week = weekly_applications.report(self.log, now, aliases, links=weekly_links)
                 if rows:
                     week = health.weekly_report(rows, now, labels=labels) + "\n\n" + week
                 week = timeline.weekly_snapshot(self.log, now, week)
@@ -279,6 +294,8 @@ class Activity:
                 saved,
                 labels,
                 week,
+                weekly_links,
+                (tag_revision, freeze_tags.summary(self.log, now) if enabled else ""),
                 health.compare_networks(rows, now, labels=labels),
                 network,
                 advice,
@@ -299,7 +316,9 @@ class Activity:
             and e.incident_at == self.failure_starts[e.service]
             and e.at > self.failure_starts[e.service]
         }
-        if app.reliability._start("record", write, (bool(events), confirmed, links)):
+        if app.reliability._start("record", write, (bool(events), confirmed, links, closing)):
+            for event in due:
+                self._followups.remove(event)
             self._saving_notices.update(key for key, _, _ in links)
             self._notice_links.clear()
             self.waiting.clear()
@@ -315,6 +334,7 @@ class Activity:
         self.service_stats = {}
         self.service_refresh += 1
         self.weekly = ""
+        self.weekly_links = []
         self.insights.clear()
         if getattr(getattr(app, "_dashboard", None), "current_page", None) == "history":
             self.load_services(app, self.last_scope)
@@ -346,6 +366,8 @@ class Activity:
         if closing and self.capture_start is None:
             return
         network = self.capture_network if closing else _identity(app)
+        if event == "Stall marked":
+            self._reset_freeze()
         if opening:
             self.capture_start = at
             self.capture_network = network
@@ -354,13 +376,32 @@ class Activity:
         if event == "Stall capture":
             self._services(app, probe or {}, extra=True)
         if opening or closing:
-            if self.awake and network == _identity(app):
+            if (
+                self.awake
+                and network == _identity(app)
+                and (not closing or not self._last_end or self._last_end.at < self.capture_start)
+            ):
                 self.explain(app, marker=self.capture_start, navigate=False)
             if closing:
                 self.capture_start = self.capture_network = None
 
     def complete(self, app, name, result, meta, error):
-        if name == "notification":
+        if name == "freeze_review":
+            if meta == self._last_end:
+                tag = (result or {}).get("freeze_tag")
+                if (
+                    not error
+                    and tag
+                    and tag[0][:2] == (meta.incident_at, meta.network)
+                    and result.get("freeze_summary")
+                ):
+                    self.freeze_review = (meta, result["freeze_summary"])
+                elif not self.freeze_review:
+                    app.reliability.message = (
+                        "Could not review this freeze. Check History for saved readings."
+                    )
+            self._review_freeze(app)
+        elif name == "notification":
             if meta != self._selected_notice:
                 self._resolve_notice(app)
             else:
@@ -371,7 +412,7 @@ class Activity:
         elif name == "retest":
             self._finish_retest(app, result, meta, error)
         elif name == "record":
-            has_events, confirmed, links = meta
+            has_events, confirmed, links, closing = meta
             for key, _, message in links:
                 self._saving_notices.discard(key)
                 if self._selected_notice == key:
@@ -396,6 +437,8 @@ class Activity:
                     saved,
                     self.labels,
                     self.weekly,
+                    self.weekly_links,
+                    tag_summary,
                     self.comparison,
                     scope,
                     advice,
@@ -404,12 +447,17 @@ class Activity:
                     generation,
                     references,
                 ) = result
+                if self.tag_revision == tag_summary[0]:
+                    self.freeze_counts = tag_summary[1]
                 if (generation, scope) == (self.generation, _identity(app)):
                     self.references = references
                 self.insights = {scope: (advice, warnings)}
                 self.timeline.restore(saved)
                 self._refresh_chart(time.time())
             if not error:
+                if self._last_end and self._last_end in closing:
+                    self._pending_review = self._last_end
+                    self._review_freeze(app)
                 self._saved_failures.update(
                     (key, start)
                     for key, start in confirmed.items()
@@ -512,6 +560,39 @@ class Activity:
             "notification", lambda: notification_links.resolve(self.log, key, time.time()), key
         )
 
+    def current_freeze(self):
+        if self.freeze_review and not self.freeze:
+            end, _ = self.freeze_review
+            if 0 <= time.time() - end.incident_at <= 30 * obs.DAY:
+                return end.incident_at, "Reported freeze", end.network
+        return None
+
+    def _reset_freeze(self) -> None:
+        self.freeze_review = self._last_end = self._pending_review = None
+        self.recap = ""
+
+    def _review_freeze(self, app) -> None:
+        end = self._pending_review
+        if not end or "freeze_review" in app.reliability.running:
+            return
+        aliases = timeline.service_ids(app.config.get("service_checks", []))
+        labels = dict(self.labels)
+
+        def review():
+            return incident_replay.read(
+                self.log,
+                time.time(),
+                30,
+                end.network,
+                end.incident_at,
+                labels,
+                aliases,
+                preview=False,
+            )
+
+        if app.reliability._start("freeze_review", review, end):
+            self._pending_review = None
+
     def end_freeze(self, app, at: float, *, interrupted: bool = False) -> None:
         if not self.freeze:
             return
@@ -521,13 +602,19 @@ class Activity:
             result = "End unconfirmed"
         else:
             result = f"Working again · {at - start:.0f} s reported"
-        self.timeline.add(timeline.Event(at, network, "Symptom", result, incident_at=start))
+        self._reset_freeze()
+        end = timeline.Event(at, network, "Symptom", result, incident_at=start)
+        self.timeline.add(end)
+        if result != "End unconfirmed":
+            self._last_end = end
+            self._followups.append(end)
         app.reliability.message = f"{result}. Scheduled checks determine recovery."
         self.flush(app)
 
     def mark_during_capture(self, app, at: float) -> None:
         # Keep an existing sampling window and its close event intact.
         if self.awake and not self.freeze:
+            self._reset_freeze()
             self.freeze = (at, _identity(app))
             self.timeline.add(timeline.Event(at, _identity(app), "Symptom", "Freeze reported"))
             self.flush(app)
@@ -758,6 +845,7 @@ class Activity:
         at = time.time()
         network = context[1]
         profile = context[3] if len(context) > 3 else None
+        verdict, profile_details = "Test unavailable", []
         if error:
             text = (
                 f"{profile.name} · " if profile else ""
@@ -780,7 +868,9 @@ class Activity:
                 before, probe, app.config, dependencies=dependencies
             )
             if profile:
-                text = profile.describe(text, probe, targets, rows, app.capabilities.is_app_store)
+                text, verdict, profile_details = profile.describe(
+                    text, probe, targets, rows, app.capabilities.is_app_store
+                )
             elif context[2] and not targets:
                 text += "\nApplication checks paused on this network."
             if not network:
@@ -800,6 +890,18 @@ class Activity:
                         f"{prior} → {current}",
                         token,
                         sample_kind="diagnostic",
+                    )
+                )
+        if profile:
+            self.timeline.add(
+                timeline.Event(
+                    at, network, "Profile test", verdict, profile.token, sample_kind="diagnostic"
+                )
+            )
+            for token, reason in profile_details:
+                self.timeline.add(
+                    timeline.Event(
+                        at, network, "Profile check", reason, token, sample_kind="diagnostic"
                     )
                 )
         for line in details:
@@ -883,6 +985,14 @@ class Activity:
 
     def present(self, app, data, actions, policy):
         actions += ["what_happened", "export_pdf", "working_again" if self.freeze else "mark_stall"]
+        data.update(freeze_summary="", completed_freeze=self.current_freeze())
+        if data["completed_freeze"]:
+            end, summary = self.freeze_review
+            actions.append("view_freeze")
+            if 0 <= time.time() - end.at <= 300:
+                data["freeze_summary"] = (
+                    f"Last reported freeze · {time.strftime('%X', time.localtime(end.at))}\n{summary}"
+                )
         profile = _profile(app)
         profile_text = profile.summary() if profile else ""
         if profile and not app.capabilities.is_app_store:
@@ -969,7 +1079,10 @@ class Activity:
                 stats=self.service_stats,
                 stat_scope=self.last_scope,
                 comparison=self.comparison,
-                weekly=self.weekly if app.config.get("weekly_reports", True) else "",
+                weekly="\n\n".join(filter(None, (self.freeze_counts, self.weekly)))
+                if app.config.get("weekly_reports", True)
+                else "",
+                weekly_links=self.weekly_links if app.config.get("weekly_reports", True) else [],
                 alerts=alert_status.active,
                 alert_status=alert_status,
                 current_health="\n".join(filter(None, ("Current network", warnings, advice)))

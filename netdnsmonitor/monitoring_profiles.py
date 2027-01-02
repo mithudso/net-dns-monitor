@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass
 
 from netdnsmonitor import incident_timeline as timeline
-from netdnsmonitor.manual_checks import Scope, SetupResult
+from netdnsmonitor.manual_checks import DNS_FAILURES, Scope, SetupResult, dns_status
 from netdnsmonitor.service_monitor import validate_checks
 
 DEPENDENCIES = {"internet": "Internet", "dns": "DNS", "vpn": "VPN"}
@@ -42,6 +43,23 @@ def parse_profiles(values: list[str]) -> list[tuple[str, list[str]]]:
     return groups
 
 
+def _profile_id(name: str, dependencies: frozenset[str], services: dict[str, str]) -> str:
+    """An edit under the same name must not relabel a different set of past checks."""
+    key = "\0".join([name.casefold(), *sorted(dependencies), *sorted(services)])
+    return "profile-" + hashlib.sha256(key.encode()).hexdigest()
+
+
+def profile_ids(profiles: list[str]) -> dict[str, str]:
+    """Resolve a saved digest locally, only for profiles that are still configured."""
+    result = {}
+    for name, keys in parse_profiles(profiles):
+        dependencies = frozenset(keys).intersection(DEPENDENCIES)
+        services = timeline.service_ids([key for key in keys if key not in DEPENDENCIES])
+        result[_profile_id(name, dependencies, services)] = name
+        result.update({k: v for k, v in services.items() if v in timeline.PRESETS})
+    return result
+
+
 @dataclass(frozen=True)
 class ProfileTest:
     name: str
@@ -64,15 +82,24 @@ class ProfileTest:
             return frozenset()
         return self.dependencies & {"internet", "dns"}
 
+    @property
+    def token(self) -> str:
+        return _profile_id(self.name, self.dependencies, self.services)
+
     def describe(
         self, comparisons: str, probe: dict, targets: dict, rows: list, store: bool
-    ) -> str:
-        """Keep profile names, skipped dependencies and local context out of the archive."""
+    ) -> tuple[str, str, list[tuple[str, str]]]:
+        """Use the same verdict for live and saved views. Only the live result uses names."""
         notes = []
+        details = []
         failed = False
         incomplete = False
         if self.scope.restart and self.dependencies & {"internet", "dns"}:
-            notes.append("Path checks skipped · restart to use the saved targets.")
+            for key in ("internet", "dns"):
+                if key in self.dependencies:
+                    message = f"{DEPENDENCIES[key]} skipped · restart to use the saved targets"
+                    notes.append(message + ".")
+                    details.append(("", message))
             incomplete = True
         if "internet" in self.path_checks:
             value = probe.get("external_reachable")
@@ -85,10 +112,7 @@ class ProfileTest:
         if "dns" in self.path_checks:
             check = SetupResult.from_probe(self.scope, time.time(), probe)
             if not check.dns_passed:
-                if check.dns is False or any(
-                    v not in {"resolved", "lookup unavailable", "not checked"}
-                    for _, v in check.names
-                ):
+                if check.dns is False or any(v in DNS_FAILURES for _, v in check.names):
                     failed = True
                     notes.append("DNS · check the failed names, filtering and split DNS.")
                 else:
@@ -96,20 +120,25 @@ class ProfileTest:
                     notes.append("DNS incomplete · some configured names could not be checked.")
         if "vpn" in self.dependencies:
             if probe.get("vpn_connected") is True:
-                notes.append("VPN · connection detected. The route to your service is unconfirmed.")
+                message = "VPN · connection detected. The route to your service is unconfirmed"
             else:
                 incomplete = True
                 reason = "unavailable in this edition" if store else "no confirmed VPN connection"
-                notes.append(f"VPN unmeasured · {reason}.")
+                message = f"VPN unmeasured · {reason}"
+            notes.append(message + ".")
+            details.append(("", message))
         configured = timeline.service_ids(list(self.checks))
         for token, label in self.services.items():
             if token not in targets:
                 incomplete = True
                 if token not in configured:
                     label = "Custom service" if label.startswith("Custom service") else label
-                    notes.append(f"{label} skipped · not selected in Settings.")
+                    reason = "not selected in Settings"
                 else:
-                    notes.append(f"{configured[token]} skipped · checks paused on this network.")
+                    label = configured[token]
+                    reason = "checks paused on this network"
+                notes.append(f"{label} skipped · {reason}.")
+                details.append((token, reason))
         if targets:
             failed |= any(row.get("ok") is False for row in rows)
             incomplete |= len(rows) < len(targets) or any(row.get("ok") is None for row in rows)
@@ -121,7 +150,8 @@ class ProfileTest:
             if incomplete
             else "Selected checks passed"
         )
-        return "\n".join(filter(None, [f"{self.name} · {status}", comparisons, *notes]))
+        text = "\n".join(filter(None, [f"{self.name} · {status}", comparisons, *notes]))
+        return text, status, details
 
 
 def profile_for_action(app, action: str) -> ProfileTest | None:
@@ -166,9 +196,7 @@ def _dependencies(app, now: float) -> dict[str, str]:
     def state(value: bool | None) -> str:
         return "passed" if value is True else "failed" if value is False else "unknown"
 
-    dns = state(probe.get("dns_ok"))
-    if probe.get("dns_notice") and probe.get("dns_ok") is True:
-        dns = "individual names need attention"
+    dns = dns_status(probe)
     # A default tunnel or the absence of a VPN in scutil cannot establish
     # whether a particular VPN works. Do not guess from an old network.
     controller = app.reliability
