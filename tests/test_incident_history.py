@@ -1,10 +1,12 @@
 """History reads synthetic files only. No timer, app, probes or monitor."""
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from netdnsmonitor import incident_replay, incident_timeline, observations
 from netdnsmonitor.incident_history import summarize
 
 NOW = datetime(2026, 11, 15, 10, tzinfo=UTC)
@@ -154,3 +156,61 @@ def test_legacy_gate_event_labels_a_single_time_match_but_never_exports_the_gues
     assert "DNS" not in result["preview"]
     write(4)
     assert "Private notes" not in summarize(tmp_path, reports_dir=reports, now=NOW)["history"]
+
+
+@pytest.mark.parametrize(
+    ("zone", "moment", "local"),
+    [
+        ("America/New_York", "2027-01-02T04:30:00+00:00", "2027-01-01 23:30:00 -0500"),
+        ("America/New_York", "2026-07-02T03:30:00+00:00", "2026-07-01 23:30:00 -0400"),
+        ("Asia/Tokyo", "2026-12-31T15:45:00+00:00", "2027-01-01 00:45:00 +0900"),
+    ],
+)
+def test_search_uses_local_opening_date_even_with_utc_report_references(
+    tmp_path, monkeypatch, zone, moment, local
+):
+    started = datetime.fromisoformat(moment)
+    now = started + timedelta(minutes=5)
+    date, clock, _ = local.split()
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    name = moment.replace(":", "-") + ".md"
+    (reports / name).write_text(
+        "# Network/DNS Incident Report\n\n"
+        f"**Started:** {moment}\n**Duration:** 1s\n**Resolved:** True\n\n"
+        "## Classification\ndns\n\n## Summary\nPrivate report notes\n"
+    )
+    episodes = tmp_path / "episodes"
+    save(
+        episodes,
+        "example",
+        {
+            "started_at": moment,
+            "ended_at": (now - timedelta(minutes=1)).isoformat(),
+            "events": [{"kind": "down", "report_started_at": moment}],
+        },
+    )
+    event = {"kind": "step", "detector": "dashboard", "detail": "Private manual", "at": moment}
+    (tmp_path / "forensic-log.jsonl").write_text(json.dumps(event))
+    log = observations.Log(tmp_path / "measurements.db")
+    incident_timeline.Timeline(log).save(
+        [incident_timeline.Event(started.timestamp(), "home", "Symptom", "Freeze reported")],
+        now.timestamp(),
+    )
+    try:
+        with monkeypatch.context() as env:
+            env.setenv("TZ", zone)
+            time.tzset()
+            for query, found in [(f"{date} {clock}", True), (moment[:10], False)]:
+                result = summarize(episodes, query, now=now)
+                replay = incident_replay.read(
+                    log, now.timestamp(), 1, None, None, {}, {}, preview=False, query=query
+                )
+                assert bool(replay["captures"]) is found
+                assert (name in result["history"]) is found
+                assert ("Private manual" in result["history"]) is found
+                assert (local in result["history"]) is found
+                assert (f"{started:%Y-%m-%d %H:%M:%S UTC}" in result["preview"]) is found
+                assert "Private" not in result["preview"]
+    finally:
+        time.tzset()

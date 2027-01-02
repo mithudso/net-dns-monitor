@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-
-from netdnsmonitor.incident_evidence import dns_outcome
 
 PROBE_SETTINGS = (
     "external_targets",
@@ -16,6 +15,20 @@ PROBE_SETTINGS = (
     "probe_timeout_seconds",
 )
 
+DNS_OUTCOMES = frozenset(
+    {
+        "resolved",
+        "timeout",
+        "temporary failure",
+        "name unavailable",
+        "lookup failed",
+        "lookup unavailable",
+        "not checked",
+    }
+)
+DNS_FAILURES = DNS_OUTCOMES - {"resolved", "lookup unavailable", "not checked"}
+DNS_STATES = {"passed", "failed", "unknown", "partly available", "incomplete"}
+
 
 def anchor_domains(config: dict) -> list[str]:
     """Configured reference names, excluding names learned from logs."""
@@ -24,6 +37,38 @@ def anchor_domains(config: dict) -> list[str]:
     if control and control not in anchors:
         anchors.append(control)
     return list(dict.fromkeys([*anchors, *config.get("dns_controls", [])]))
+
+
+def dns_outcome(details: dict, name: str) -> str:
+    result = details.get(name)
+    return result if isinstance(result, str) and result in DNS_OUTCOMES else "not checked"
+
+
+def dns_verdict(result: bool | None, outcomes: Iterable[str], *, notice: bool = False) -> str:
+    """Refine the broad DNS gate for display only. A missing lookup is never a failure."""
+    if result is False:
+        return "failed"
+    values = set(outcomes)
+    if result is not True:
+        return "incomplete" if notice or values - {"not checked"} else "unknown"
+    if notice or values & DNS_FAILURES:
+        return "partly available"
+    return "passed" if values == {"resolved"} else "incomplete"
+
+
+def dns_status(probe: dict, config: dict | None = None) -> str:
+    details = probe.get("dns_details") or {}
+    names = anchor_domains(config) if config is not None else details
+    # Older ordinary polls may carry only the aggregate gate. A manual
+    # check always has the configured references and can detect omissions.
+    if config is None and "dns_details" not in probe and not probe.get("dns_notice"):
+        value = probe.get("dns_ok")
+        return "passed" if value is True else "failed" if value is False else "unknown"
+    return dns_verdict(
+        probe.get("dns_ok"),
+        (dns_outcome(details, name) for name in names),
+        notice=bool(probe.get("dns_notice")),
+    )
 
 
 @dataclass(frozen=True)
@@ -93,13 +138,12 @@ class SetupResult:
         )
 
     @property
+    def dns_status(self) -> str:
+        return dns_verdict(self.dns, (value for _, value in self.names), notice=self.notice)
+
+    @property
     def dns_passed(self) -> bool:
-        return (
-            self.dns is True
-            and not self.notice
-            and bool(self.names)
-            and all(result == "resolved" for _, result in self.names)
-        )
+        return self.dns_status == "passed"
 
     @property
     def passed(self) -> bool:
@@ -109,11 +153,9 @@ class SetupResult:
         def reading(value):
             return "Passed" if value is True else "Failed" if value is False else "No reading"
 
-        dns = reading(self.dns)
-        if self.dns is True and not self.dns_passed:
-            dns = (
-                "partly available" if any(v == "resolved" for _, v in self.names) else "incomplete"
-            )
+        dns = self.dns_status
+        if dns in {"passed", "failed"}:
+            dns = dns.capitalize()
         stamp = time.strftime("%X", time.localtime(self.at))
         summary = (
             f"Setup check at {stamp} · Internet {reading(self.internet)} · DNS {dns}"

@@ -88,6 +88,16 @@ settings and diagnostic results stay in local history. DNS comparisons
 use numbers in saved events and exports. Only the live comparison shows
 the configured names. Monitoring profile names and selections are stored
 in local settings. Creating a group does not enable any new checks.
+Profile test records use a digest of the profile name and membership,
+the test outcome and fixed descriptions of skipped checks. Someone with
+access to the database could test a guessed configuration against its digest.
+
+You can optionally enter an app name for a freeze. The app stores that
+label as text in its private local database for up to 30 days, subject to
+history cleanup. It never inspects your running apps to choose a name.
+You can edit or clear the label in History. The current weekly comparison
+uses these labels locally. Shared previews, PDFs and stored weekly
+snapshots omit them.
 
 Clicking an incident notification uses a random identifier to look up
 the saved evidence on this Mac. The link carries no address, network name

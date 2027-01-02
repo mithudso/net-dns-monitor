@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import AppKit
 import pytest
 
+from netdnsmonitor import observations, replay
 from netdnsmonitor.activity_chart import HEIGHT, LEFT, RIGHT, Activity
 from netdnsmonitor.dashboard import DashboardWindow
 from netdnsmonitor.incident_timeline import Event
@@ -29,6 +30,14 @@ def _poll(at, **fields):
 
 def _event(at, result="TLS failed", network="a", token="t", kind="regular"):
     return Event(at, network, "Service", result, token, sample_kind=kind)
+
+
+def test_saved_polls_without_event_text_preserve_repair_comparison(tmp_path):
+    log = observations.Log(tmp_path / "archive.sqlite3")
+    log.append([_poll(100, status="dns"), _poll(130, event="Repair · DNS flush"), _poll(160)])
+    rows = log.read(160)
+    assert "Before → after · dns → healthy" in replay.compare(rows)
+    assert replay.compare(rows[-1:]) == "No recent repair attempt to compare."
 
 
 @pytest.fixture

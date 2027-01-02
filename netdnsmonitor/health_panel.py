@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from datetime import date
+from datetime import date, datetime
 
 from netdnsmonitor import incident_timeline
 from netdnsmonitor.graphs import _draw_text
 from netdnsmonitor.repair_history import repair_summary
+
+_PAGE = 100
 
 
 def response_chart(a, points, width):
@@ -76,6 +78,15 @@ class HealthPanel:
             "Application response time",
             "Select a service for seven days of hourly response times.",
         )
+        self.weekly = picker(
+            "health_weekly",
+            "Review a weekly application incident",
+            "Select a confirmed application incident from the latest comparison to review its saved evidence.",
+        )
+        self._weekly_source = None
+        self._weekly_scope = None
+        self._weekly_offset = 0
+        self._weekly_entries = []
         self.chart = a.NSImageView.alloc().init()
         self.chart.setToolTip_(
             "Response times in milliseconds, including redirects and access challenges. Blank hours have no timed responses."
@@ -164,7 +175,46 @@ class HealthPanel:
             )
         else:
             text = self.data.get("weekly") or "Weekly reports are off or waiting for measurements."
+            self._weekly_choices()
         self.replace(self.view, text)
+
+    def _weekly_choices(self) -> None:
+        """Bound the native menu without dropping older links from either week."""
+        source = self.data.get("weekly_links", ())
+        scope = self.scope
+        if source is not self._weekly_source or scope != self._weekly_scope:
+            self._weekly_source, self._weekly_scope = source, scope
+            self._weekly_offset = 0
+            self._weekly_items = [m for m in source if scope is None or m.network == scope]
+        labels = self.data.get("labels", {})
+        names = self.data.get("aliases", {})
+        total = len(self._weekly_items)
+        start = self._weekly_offset
+        entries = {None: f"Review incident ({total})…" if total else "No application incidents"}
+        if start:
+            entries["newer"] = "Newer incidents…"
+        for i, marker in enumerate(self._weekly_items[start : start + _PAGE], start + 1):
+            name = names.get(marker.service, "Archived service")
+            network = labels.get(marker.network, "Network")
+            stamp = datetime.fromtimestamp(marker.confirmed_at)
+            entries[marker] = f"{i} · {name} · {stamp:%b %d %H:%M:%S} · {network}"
+        if total > start + _PAGE:
+            entries["older"] = "Older incidents…"
+        self._weekly_entries = self._choices(
+            self.weekly, entries, None, "Open the incident confirmed at this local time."
+        )
+        self.weekly.setEnabled_(bool(total))
+
+    def open_weekly_incident(self) -> None:
+        index = self.weekly.indexOfSelectedItem()
+        if self.tabs.selectedSegment() != 3 or not 0 < index < len(self._weekly_entries):
+            return
+        item = self._weekly_entries[index]
+        if item in ("older", "newer"):
+            self._weekly_offset += _PAGE if item == "older" else -_PAGE
+            self._weekly_choices()
+        elif self.scope in (None, item.network):
+            self.pages.select_incident(item, self.weekly.titleOfSelectedItem(), item.network)
 
     def focus_incident(self, at: float, network: str | None = None) -> bool:
         """Focus a replay without changing the report or its reviewed filters."""
@@ -281,14 +331,16 @@ class HealthPanel:
     def layout(self, y, width):
         self.place(self.network, width - min(240, width / 2), 2, min(240, width / 2), 32)
         apps = self.tabs.selectedSegment() == 1
+        weekly = self.tabs.selectedSegment() == 3
         self.place(self.tabs, 0, y, min(width, 355), 32)
         self.service.setHidden_(not apps)
-        if apps:
+        self.weekly.setHidden_(not weekly)
+        if apps or weekly:
             stacked = width < 580
             x = 0 if stacked else 365
             if stacked:
                 y += 36
-            self.place(self.service, x, y, min(width - x, 270), 32)
+            self.place(self.weekly if weekly else self.service, x, y, min(width - x, 270), 32)
         y += 38
         self.chart.setHidden_(not self.points)
         if self.points:

@@ -16,7 +16,13 @@ from itertools import islice
 from sqlite3 import Connection, Cursor, Row
 from typing import NamedTuple
 
-from netdnsmonitor import incident_evidence, notification_links, replay
+from netdnsmonitor import (
+    freeze_evidence,
+    freeze_tags,
+    incident_evidence,
+    notification_links,
+    replay,
+)
 from netdnsmonitor import incident_timeline as timeline
 from netdnsmonitor import observations as obs
 
@@ -24,16 +30,27 @@ _OPEN = ("Stall marked", "Automatic capture")
 _CLOSE = ("Capture complete", "Capture stopped")
 _MARKED = (*_OPEN, "Freeze reported", "Diagnostic retest")
 _FREEZES = ("Stall marked", "Freeze reported")
-type Marker = float | tuple[float, str]
+
+
+class WeeklyMarker(NamedTuple):
+    """Identity of one confirmed application incident in a local weekly snapshot."""
+
+    at: float
+    service: str
+    network: str
+    confirmed_at: float
+
+
+type Marker = float | tuple[float, str] | WeeklyMarker
 _PROBES = {
     f"Address {address} · DNS {dns}"
     for address in ("passed", "failed", "unknown")
-    for dns in ("passed", "failed", "unknown")
+    for dns in ("passed", "failed", "unknown", "partly available", "incomplete")
 }
 _STATUS = {
     "network": "Address interruption",
     "dns": "DNS interruption",
-    "degraded": "Individual names failed",
+    "degraded": "Partial or incomplete DNS checks",
     "ping": "Ping loss only",
     "healthy": "Checks passed",
     "sleep": "Asleep",
@@ -59,6 +76,7 @@ class Incident:
 
 
 def _schema(db: Connection) -> None:
+    freeze_tags.ensure(db)
     db.execute("""CREATE TABLE IF NOT EXISTS marked_windows (
         at REAL PRIMARY KEY, network TEXT, kind TEXT, observations TEXT
     )""")
@@ -132,7 +150,7 @@ def _marked_window(
     if incident.kind in _FREEZES:
         symptom = incident_evidence.freeze_end(db, incident.network, incident.at, now, events)
         if symptom and symptom.result != "End unconfirmed":
-            end = max(end, symptom.at)
+            end = symptom.at + freeze_evidence.AFTER_SECONDS
     # A close event and its last scheduled poll can arrive in separate
     # writer batches. Merge by timestamp without losing rolled-off readings.
     rows, current = _window(db, incident, now, through=end)
@@ -146,7 +164,7 @@ def _marked_window(
     return rows, sorted(dict.fromkeys(events), key=lambda e: e.at), beats, end, symptom
 
 
-def _heartbeats(samples: list[dict], marker: float, network: str | None) -> list[dict]:
+def _heartbeats(samples: list[dict], marker: float, network: str | None, end: float) -> list[dict]:
     result = []
     for sample in samples:
         if "network" not in sample or sample["network"] != network:
@@ -157,7 +175,7 @@ def _heartbeats(samples: list[dict], marker: float, network: str | None) -> list
             continue
         # Heartbeats have ISO microsecond precision. Round the clock with
         # the same conversion before testing either inclusive endpoint.
-        if -300 <= round(at - marker, 6) <= 60:
+        if round(at - marker, 6) >= -300 and round(at - end, 6) <= 0:
             result.append(
                 dict(
                     at=at,
@@ -178,6 +196,7 @@ def retain(log: obs.Log, closing: list[timeline.Event], beats: list[dict], now: 
     with log._db() as db, db:
         _schema(db)
         notification_links.trim(db, now)
+        freeze_tags.trim(db, now)
         for close in closing:
             if close.name == "Symptom":
                 # A later capture may already have begun. Only the original
@@ -200,11 +219,16 @@ def retain(log: obs.Log, closing: list[timeline.Event], beats: list[dict], now: 
             if not marker:
                 continue
             at, kind = marker
-            rows, events, prior, _, _ = _marked_window(db, Incident(at, close.network, kind), now)
+            rows, events, prior, end, _ = _marked_window(db, Incident(at, close.network, kind), now)
             if close.name == "Capture" and close not in events:
                 events.append(close)
+            # The heartbeat ring rolls over. Preserve pre-roll as the freeze
+            # ends and merge each later batch, including the follow-up minute.
+            saved = {b["at"]: b for b in prior}
+            for beat in _heartbeats(beats, at, close.network, min(now, end)):
+                saved.setdefault(beat["at"], beat)
             data = json.dumps(
-                (rows, [asdict(e) for e in events], prior or _heartbeats(beats, at, close.network)),
+                (rows, [asdict(e) for e in events], [saved[t] for t in sorted(saved)]),
                 separators=(",", ":"),
             )
             db.execute(
@@ -276,6 +300,7 @@ def _prior_failure(db: Connection, row: Row) -> Row | None:
 def _service_choices(
     db: Connection, start: float, end: float, scope: str | None
 ) -> Iterator[Incident]:
+    """Select by confirmation time, keeping the first failure for replay even across a cutoff."""
     for row in db.execute(
         """SELECT at, network, service, result, prior_failures, incident_at FROM timeline
            WHERE at BETWEEN ? AND ? AND (? IS NULL OR network=?)
@@ -290,7 +315,7 @@ def _service_choices(
         ):
             continue
         first = _prior_failure(db, row)
-        if not first or first["at"] < start:
+        if not first:
             continue
         if row["incident_at"] is not None and row["incident_at"] != first["at"]:
             # Another pair of failures after a neutral HTTP response
@@ -364,19 +389,7 @@ def _matches(
     text = " ".join(keywords).casefold()
     missing = {term for term in terms if term not in text}
     if missing and item.kind == "Diagnostic retest":
-        for token, result in db.execute(
-            """SELECT service,result FROM timeline
-               WHERE at=? AND network IS ? AND name='Test again'""",
-            (item.at, item.network),
-        ):
-            if not token and isinstance(result, str) and incident_evidence._safe_test(result):
-                line = result
-            elif token and timeline.safe_comparison(result):
-                line = f"{names.get(token, 'Archived service')} {result}"
-            else:
-                continue
-            if all(term in line.casefold() for term in missing):
-                return True
+        return incident_evidence.diagnostic_match(db, item.at, item.network, names, missing)
     if missing and item.service:
         for event in _service_sequence(db, item, end):
             stage = event.result.casefold()
@@ -395,12 +408,17 @@ def _choices(
     query: str = "",
     labels: dict | None = None,
     aliases: dict | None = None,
+    tags: dict | None = None,
 ) -> dict[Marker, Incident]:
     """Filter before limiting the menu, including when a match is older than 100 rows."""
     terms = query.casefold().split()
 
     def matches(item: Incident) -> bool:
-        return _matches(db, item, terms, end, labels or {}, aliases or {})
+        missing = terms
+        if tags and item.kind in _FREEZES:
+            app = tags.get((item.at, item.network, item.kind), "").casefold()
+            missing = [word for word in terms if word not in app]
+        return _matches(db, item, missing, end, labels or {}, aliases or {})
 
     # Inspect the actual predecessor *before* filtering by network. A return
     # to an interrupted network starts a new visit even at a short interval.
@@ -428,7 +446,7 @@ def _choices(
             SELECT at, network, result FROM timeline WHERE name='Capture' AND result IN (?,?)
             UNION SELECT at, network, kind FROM marked_windows WHERE kind IN (?,?,'Freeze reported')
             UNION SELECT at, network, result FROM timeline WHERE name='Symptom' AND result='Freeze reported'
-            UNION SELECT at, network, 'Diagnostic retest' FROM timeline WHERE name='Test again'
+            UNION SELECT at, network, 'Diagnostic retest' FROM timeline WHERE name IN ('Test again','Profile test')
         ) WHERE at BETWEEN ? AND ? AND (? IS NULL OR network=?) ORDER BY at DESC""",
         (*_OPEN, *_OPEN, start, end, scope, scope),
     ):
@@ -553,22 +571,10 @@ def _peer_evidence(checks: list[dict]) -> tuple[str, str]:
     failures = [row for row in checks if row["status"] == "network"]
     if not failures:
         return "", ""
-    reachable = max(obs.peer_count(r.get("peers")) or 0 for r in failures)
-    failed = max(obs.peer_count(r.get("peers_failed")) or 0 for r in failures)
-    if not reachable and not failed:
+    peers = replay.peer_comparison(failures)
+    if not peers:
         return "Nearby Macs · Internet access unknown during the failed address checks.", ""
-    parts = []
-    for count, outcome in ((reachable, "access"), (failed, "no access")):
-        if count:
-            noun = "Mac" if count == 1 else "Macs"
-            parts.append(f"{count} nearby {noun} reported {outcome}")
-    if reachable and failed:
-        step = "Nearby reports varied. Compare this Mac's routes and VPN with the shared router."
-    elif reachable:
-        step = "Check this Mac's Wi-Fi, VPN and routes first."
-    else:
-        step = "A shared problem is possible. Check the router and modem before contacting the provider."
-    return "During failed address checks (peak per poll) · " + " · ".join(parts), step
+    return "During failed address checks (peak per poll) · " + peers.counts, peers.step
 
 
 def _events(
@@ -579,7 +585,7 @@ def _events(
     for event in events:
         if event.network != incident.network:
             continue
-        if event.service and timeline.safe_service_result(event.result):
+        if event.name == "Service" and event.service and timeline.safe_service_result(event.result):
             services.append(event)
         elif event.name in ("Stall capture", "Background check") and event.result in _PROBES:
             delay = obs.number(event.elapsed)
@@ -602,16 +608,19 @@ def _report(
     aliases: dict | None = None,
     context: list[timeline.Event] | None = None,
     reported: float | None = None,
+    comparison: freeze_evidence.Comparison | None = None,
 ) -> str:
     """Only the local view receives aliases. Exports cannot access profile labels."""
     marker = incident.at
     marked = incident.kind in _MARKED
     start = marker - 300 if marked else marker
-    if incident.service:
+    if reported is not None:
+        end = reported
+    elif incident.service:
         start = min(rows[0]["at"], marker) if rows else marker
         end = events[-1].at
     else:
-        end = max(marker + 60, reported or marker) if marked else rows[-1]["at"]
+        end = marker + 60 if marked else rows[-1]["at"]
     checks = [
         r
         for r in rows
@@ -625,8 +634,11 @@ def _report(
     tokens = dict.fromkeys(
         e.service
         for e in (*events, *(context or ()))
-        if e.network == incident.network and e.service
+        if e.network == incident.network and e.service and e.name != "Profile test"
     )
+    if comparison:
+        for token in comparison.after.services:
+            tokens.setdefault(token)
     names = {key: (aliases or {}).get(key, f"Service {i}") for i, key in enumerate(tokens, 1)}
     path = (
         "Selected network"
@@ -661,7 +673,11 @@ def _report(
         # Pre-roll is timeline context. A passing check before a freeze
         # cannot stand in for a missing check during the freeze.
         left, right = (marker, reported) if reported is not None else (start, end)
-        groups = obs.periods(rows, left, right, split=True, include_sleep=True)
+        groups = (
+            comparison.periods
+            if comparison
+            else obs.periods(rows, left, right, split=True, include_sleep=True)
+        )
         measured = groups[incident.network].durations
         elsewhere = sum(
             g.durations["covered"] for key, g in groups.items() if key != incident.network
@@ -685,7 +701,9 @@ def _report(
         recovery = "Recovery unconfirmed because the network could not be identified."
     if not incident.service:
         lines.extend(_events(events, incident, names, rows))
-    extra = incident_evidence.context_lines(context or [], marker, incident.service, names)
+    extra = incident_evidence.context_lines(
+        context or [], marker, incident.service, (aliases or {}) | names
+    )
     if aliases is None:
         # Preview and PDF must agree exactly. The PDF's WinAnsi fonts lack
         # the live comparison arrow, so spell it out before review.
@@ -693,17 +711,21 @@ def _report(
     lines.extend(extra)
     stamp = datetime.fromtimestamp(marker).astimezone()
     symptoms = f"Failed address checks {counts['network']} · Failed DNS checks {counts['dns']} · Ping loss only {counts['ping']}"
+    if counts["degraded"]:
+        symptoms += f" · Partial or incomplete DNS checks {counts['degraded']}"
     if (incident.service or reported is not None) and not checks:
         symptoms = "No concurrent address or DNS readings available."
     local_failures = sum(r["status"] == "network" and r.get("lan") == 0 for r in checks)
     peers, advice = _peer_evidence(checks)
-    if local_failures:
+    if comparison:
+        step = comparison.step
+    elif advice:
+        step = advice
+    elif local_failures:
         step = (
             "Check the connection between this Mac and its router before contacting the provider."
         )
-    elif advice:
-        step = advice
-    elif counts["dns"]:
+    elif counts["dns"] or counts["degraded"]:
         step = "Compare DNS with another resolver and check whether a VPN was active."
     elif counts["network"]:
         step = "Compare the router and another device before contacting the provider."
@@ -717,18 +739,14 @@ def _report(
     if local_failures:
         frequency = "once" if local_failures == 1 else f"{local_failures} times"
         evidence.append(f"Local and external checks failed together {frequency}")
-    if beats:
-        evidence.append(
-            f"{len(beats)} heartbeats · {sum(b['down'] is True for b in beats)} with ping loss"
-        )
-    for label, key, unit in (
-        ("Latency", "rtt_ms", " ms"),
-        ("Loss", "loss_pct", "%"),
-        ("DNS", "dns_ms", " ms"),
-        ("Wi-Fi", "signal", " dBm"),
-    ):
-        if value := replay.span(checks + beats, key, unit):
-            evidence.append(f"{label} {value}")
+    if comparison:
+        evidence.append(comparison.diagnosis)
+    else:
+        if beats:
+            evidence.append(
+                f"{len(beats)} heartbeats · {sum(b['down'] is True for b in beats)} with ping loss"
+            )
+        evidence.append(freeze_evidence.Phase("", checks, beats).metrics(include_missing=False))
     return "\n".join(
         filter(
             None,
@@ -736,7 +754,7 @@ def _report(
                 f"{incident.kind} · {stamp:%Y-%m-%d %H:%M:%S %z}",
                 f"{path} · {_clock(start)}–{_clock(end)} local",
                 "Five minutes before the mark through Working again. Extra checks last up to one minute."
-                if end > marker + 60 and marked
+                if comparison
                 else "Five minutes before and one minute after the event."
                 if marked
                 else interval,
@@ -752,9 +770,10 @@ def _report(
                 symptoms,
                 "Evidence",
                 f"{len(checks)} routine reading{'' if len(checks) == 1 else 's'} · {counts['unknown']} unconfirmed",
-                " · ".join(evidence),
+                " · ".join(filter(None, evidence)),
                 peers,
                 coverage,
+                comparison.details(names) if comparison else "",
                 "Context includes the preceding five minutes. Changes alone cannot establish a cause."
                 if extra
                 else "",
@@ -776,13 +795,23 @@ def _report(
 def _linked_choice(
     db: Connection, marker: Marker, start: float, now: float, scope: str | None
 ) -> Incident | None:
-    """Revalidate one saved banner beyond the newest 100 results per category."""
+    """Revalidate an exact shortcut beyond the newest 100 results per category."""
     at = marker[0] if isinstance(marker, tuple) else marker
-    if not start <= at <= now or not notification_links.linked(db, marker, now):
-        return None
     if not isinstance(marker, tuple):
+        if not start <= at <= now:
+            return None
         item = _choices(db, at, at, scope).get(marker)
-        return item if item and item.kind not in _OPEN else None
+        if item and item.kind in _FREEZES:
+            return item
+        if item and item.kind not in _MARKED and notification_links.linked(db, marker, now):
+            return item
+        return None
+    if isinstance(marker, WeeklyMarker):
+        if not marker.network or scope not in (None, marker.network):
+            return None
+        scope = marker.network
+    elif not notification_links.linked(db, marker, now):
+        return None
     # An application incident needs a second regular reading. Use the same
     # checks as the picker and bound the lookup to the first pair.
     second = db.execute(
@@ -790,9 +819,11 @@ def _linked_choice(
            AND name='Service' AND sample_kind='regular' ORDER BY at LIMIT 1""",
         (at, now, marker[1]),
     ).fetchone()
-    if second:
+    if second and second["at"] >= start:
+        if isinstance(marker, WeeklyMarker) and second["at"] != marker.confirmed_at:
+            return None
         for item in _service_choices(db, at, second["at"], scope):
-            if (item.at, item.service) == marker:
+            if (item.at, item.service) == marker[:2]:
                 return item
     return None
 
@@ -825,19 +856,33 @@ def read(
         timeline.ensure_timeline(db)
         _schema(db)
         db.execute("BEGIN")
+        tags = freeze_tags.labels(db, now - days * obs.DAY, now)
         choices = _choices(
-            db, now - days * obs.DAY, now, scope, query=query, labels=labels, aliases=aliases
+            db,
+            now - days * obs.DAY,
+            now,
+            scope,
+            query=query,
+            labels=labels,
+            aliases=aliases,
+            tags=tags,
         )
         if not query and marker is not None and marker not in choices:
             linked = _linked_choice(db, marker, now - days * obs.DAY, now, scope)
             if linked is not None:
+                if isinstance(marker, WeeklyMarker):
+                    choices.pop(marker[:2], None)
                 choices[marker] = linked
         names = dict(aliases)
         captures = []
         for key, item in sorted(choices.items(), key=lambda pair: pair[1].at, reverse=True):
             if item.service and item.service not in names:
                 names[item.service] = f"Archived service {len(names) + 1}"
-            captures.append((key, item.title(labels, names)))
+            title = item.title(labels, names)
+            extra = tags.get((item.at, item.network, item.kind))
+            if item.kind == "Diagnostic retest":
+                extra = incident_evidence.profile_title(db, item.at, item.network, names)
+            captures.append((key, f"{title} · {extra}" if extra else title))
         data = dict(captures=captures)
         if marker is None:
             return data
@@ -846,10 +891,20 @@ def read(
             return {**data, **unavailable}
         marked = incident.kind in _MARKED
         reported = None
+        comparison = None
         if marked:
             rows, events, beats, end, symptom = _marked_window(db, incident, now)
             if symptom and symptom.result != "End unconfirmed":
                 reported = symptom.at
+                comparison = freeze_evidence.compare(
+                    incident.at, reported, now, incident.network, rows, beats, events
+                )
+                data["freeze_summary"] = comparison.summary()
+                # After readings are context only. A later success must not
+                # rewrite an unknown ending or backfill unmeasured time.
+                end = reported
+                rows = [r for r in rows if r["at"] <= end]
+                events = [e for e in events if e.at <= end]
         elif incident.service:
             rows, events = _service_window(db, incident, now)
             if not events:
@@ -885,6 +940,16 @@ def read(
         context = incident_evidence.context_events(
             db, incident.network, incident.at, end, now, marked=marked, saved=events, samples=rows
         )
+        if incident.kind == "Diagnostic retest":
+
+            def selected(e: timeline.Event) -> bool:
+                return e.at == incident.at or (
+                    e.sample_kind != "diagnostic"
+                    and e.name not in ("Test again", "Profile test", "Profile check")
+                )
+
+            events = [e for e in events if selected(e)]
+            context = [e for e in context if selected(e)]
         if incident.kind in _FREEZES:
             # Adjacent reports can share the five-minute context. Pair the
             # selected mark only with its own validated ending.
@@ -895,11 +960,27 @@ def read(
             ]
     data.update(
         history_status=f"{incident.title(labels, names)} · Single incident",
-        history=_report(incident, rows, events, now, beats, summary, names, context, reported),
+        history=_report(
+            incident, rows, events, now, beats, summary, names, context, reported, comparison
+        ),
         preview=_report(
-            incident, rows, events, now, beats, summary, context=context, reported=reported
+            incident,
+            rows,
+            events,
+            now,
+            beats,
+            summary,
+            context=context,
+            reported=reported,
+            comparison=comparison,
         )
         if preview
         else "",
     )
+    if incident.kind in _FREEZES:
+        tag_key = (incident.at, incident.network, incident.kind)
+        label = tags.get(tag_key, "")
+        data["freeze_tag"] = (tag_key, label)
+        if label:
+            data["history"] = f"Reported app · {label} (local only)\n" + data["history"]
     return data

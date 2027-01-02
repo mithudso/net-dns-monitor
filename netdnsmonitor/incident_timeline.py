@@ -7,15 +7,17 @@ events separate from ordinary samples so they cannot break or extend coverage.
 from __future__ import annotations
 
 import hashlib
+import re
 from array import array
 from bisect import bisect_right
 from collections import Counter, defaultdict, deque
-from dataclasses import astuple, dataclass, fields
+from dataclasses import astuple, dataclass, fields, replace
 from datetime import datetime
 from itertools import pairwise
 from sqlite3 import Connection
 from typing import NamedTuple
 
+from netdnsmonitor.manual_checks import DNS_OUTCOMES, DNS_STATES, dns_status, dns_verdict
 from netdnsmonitor.observations import DAY, Log, continuous, number
 from netdnsmonitor.service_monitor import _PRESETS, _target, http_reply
 
@@ -24,6 +26,15 @@ MAX_EVENTS = 400_000
 STAGES = {"DNS", "TCP", "TLS", "HTTP", "VPN", "Check"}
 _TIMINGS = ("dns_ms", "tcp_ms", "tls_ms", "http_ms")
 _PAUSED = "Paused · VPN unconfirmed"
+_PROFILE_STATES = {"Needs attention", "Incomplete", "Selected checks passed", "Test unavailable"}
+_PROFILE_SKIPS = {"not selected in Settings", "checks paused on this network"}
+_PROFILE_DETAILS = {
+    "Internet skipped · restart to use the saved targets",
+    "DNS skipped · restart to use the saved targets",
+    "VPN · connection detected. The route to your service is unconfirmed",
+    "VPN unmeasured · unavailable in this edition",
+    "VPN unmeasured · no confirmed VPN connection",
+}
 # Pre-1.4 events collapsed every neutral result into Unavailable. Do not
 # reinterpret those rows as unmeasured or infer the original HTTP outcome.
 _OUTCOMES = {
@@ -122,7 +133,30 @@ class Event:
     # a neutral HTTP reply breaks the consecutive count but keeps this link.
     incident_at: float | None = None
 
+    def profile_line(self, aliases: dict[str, str]) -> str:
+        """Only fixed reasons and local aliases may describe a profile check."""
+        if not isinstance(self.result, str):
+            return ""
+        if (
+            self.name == "Profile test"
+            and self.result in _PROFILE_STATES
+            and isinstance(self.service, str)
+            and re.fullmatch(r"profile-[0-9a-f]{64}", self.service)
+        ):
+            label = aliases.get(self.service)
+            title = f"Profile test · {label}" if label else "Profile test"
+            return f"{title} · {self.result}"
+        if self.name == "Profile check":
+            if self.service and self.result in _PROFILE_SKIPS:
+                label = aliases.get(self.service, "Endpoint")
+                return f"{label} skipped · {self.result}"
+            if not self.service and self.result in _PROFILE_DETAILS:
+                return self.result
+        return ""
+
     def describe(self, aliases: dict[str, str]) -> str:
+        if self.name in {"Profile test", "Profile check"}:
+            return self.profile_line(aliases) or "Profile diagnostic unavailable"
         who = aliases.get(self.service, "Custom service") if self.service else self.name
         if self.name == "Test again" and self.service:
             return f"{who} · Diagnostic retest · {safe_comparison(self.result) or 'Unavailable'}"
@@ -192,13 +226,46 @@ def observer_event(at: float, network: str | None, probe: dict | None, event: st
         at,
         network,
         event,
-        f"Address {part('external_reachable')} · DNS {part('dns_ok')}",
+        f"Address {part('external_reachable')} · DNS {dns_status(probe)}",
         elapsed=number(probe.get("dns_ms")),
     )
 
 
 def _stamp(at: float) -> str:
     return datetime.fromtimestamp(at).strftime("%b %d %H:%M:%S")
+
+
+def diagnostic_dns(events: list[Event]) -> list[Event]:
+    """Correct legacy aggregate passes only when that retest retained per-name evidence."""
+    batches = {}
+    for event in events:
+        if event.name != "Test again" or event.service or not isinstance(event.result, str):
+            continue
+        label, _, comparison = event.result.partition(" · ")
+        if not re.fullmatch(r"(?:Control|Name) [1-9][0-9]{0,4}", label):
+            continue
+        before, _, after = comparison.partition(" → ")
+        if before in DNS_OUTCOMES and after in DNS_OUTCOMES:
+            old, new = batches.setdefault((event.at, event.network), (set(), set()))
+            old.add(before)
+            new.add(after)
+    if not batches:
+        return events
+    revised = list(events)
+    for i, event in enumerate(events):
+        if event.name != "Test again" or event.service or not isinstance(event.result, str):
+            continue
+        if not event.result.startswith("DNS · "):
+            continue
+        batch = batches.get((event.at, event.network))
+        left, _, right = event.result.removeprefix("DNS · ").partition(" → ")
+        if batch and left in DNS_STATES and right in DNS_STATES:
+            if left == "passed":
+                left = dns_verdict(True, batch[0])
+            if right == "passed":
+                right = dns_verdict(True, batch[1])
+            revised[i] = replace(event, result=f"DNS · {left} → {right}")
+    return revised
 
 
 def transitions(
@@ -214,13 +281,13 @@ def transitions(
     result = []
     switches = sorted(switch_times or ())
     segment = None
-    for item in events:
+    for item in diagnostic_dns(events):
         current = item.network, bisect_right(switches, item.at)
         if current != segment:
             previous.clear()
             awaiting.clear()
             segment = current
-        if not item.service or item.name == "Test again":
+        if not item.service or item.name in {"Test again", "Profile test", "Profile check"}:
             result.append((item.at, item.describe(aliases)))
             continue
         key = item.service, item.sample_kind

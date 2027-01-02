@@ -311,3 +311,170 @@ def test_neutral_http_reply_does_not_claim_readiness(owner, monkeypatch):
     text = pages.retest.stringValue()
     assert "Call · Incomplete" in text and "HTTP 401" in text
     assert "Selected checks passed" not in text
+
+
+def _saved_test(owner, query, stamp):
+    from netdnsmonitor import incident_replay, monitoring_profiles, observations
+    from netdnsmonitor.incident_timeline import service_ids
+
+    aliases = service_ids(owner.config.get("service_checks", []))
+    aliases.update(monitoring_profiles.profile_ids(owner.config["monitoring_profiles"]))
+    log = observations.Log(owner.reliability.activity.log.path)
+    return incident_replay.read(
+        log, stamp + 301, 1, None, stamp, {}, aliases, preview=True, query=query
+    )
+
+
+def test_saved_skipped_profile_is_searchable_without_exposing_its_name(owner):
+    from netdnsmonitor import isp_pdf
+
+    pages = configure(owner, "Private Work=teams+chatgpt+vpn+https://private.work")
+    owner.capabilities = distribution.detect({"NETDNS_DISTRIBUTION": "appstore"})
+    owner.profiles.can_check_services = lambda: False
+    activity = owner.reliability.activity
+    click(owner, "test_profile_0")
+    _, stamp, text = activity.retest
+    assert "Private Work · Incomplete" in text and "VPN unmeasured" in pages.retest.stringValue()
+    saved = _saved_test(owner, "PRIVATE work profile incomplete teams paused", stamp)
+    assert len(saved["captures"]) == 1
+    assert "Private Work · Incomplete" in saved["captures"][0][1]
+    assert "Private Work · Incomplete" in saved["history"]
+    assert "Teams skipped · checks paused" in saved["history"]
+    preview = saved["preview"]
+    assert "Profile test · Incomplete" in preview
+    assert "VPN unmeasured · unavailable in this edition" in preview
+    assert "skipped · checks paused" in preview and "skipped · not selected" in preview
+    assert isp_pdf.render(preview).startswith(b"%PDF")
+    assert all(
+        word not in preview for word in ("Private Work", "private.work", "Teams", "profile-")
+    )
+    assert all(
+        word not in activity.log.path.read_bytes() for word in (b"Private Work", b"private.work")
+    )
+    assert not owner.forensic.episode and not activity.timeline.streaks
+    # The same name may subsequently describe a completely different check.
+    owner.config["monitoring_profiles"] = ["Private Work=internet"]
+    assert not _saved_test(owner, "Private Work", stamp)["captures"]
+    fallback = _saved_test(owner, "profile incomplete", stamp)
+    assert "Profile test · Incomplete" in fallback["history"]
+    assert "Private Work" not in fallback["history"]
+
+
+def test_native_profile_search_and_preview_remain_private(owner):
+    pages = configure(owner, "Private Work=teams")
+    owner.profiles.can_check_services = lambda: False
+    click(owner, "test_profile_0")
+    stamp = owner.reliability.activity.retest[1]
+    pages.show_page("history")
+    pages.query.setStringValue_("Private Work incomplete")
+    owner._dashboard._target.invoke_(pages.query)
+    owner.reliability.drain(owner)
+    assert "Profile test · Private Work · Incomplete" in pages.history.string()
+    pages.replay.selectItemAtIndex_(1)
+    owner._dashboard._target.invoke_(pages.replay)
+    owner.reliability.drain(owner)
+    assert pages.history_filters()[-1] == stamp
+    click(owner, "history_preview")
+    assert "Profile test · Incomplete" in pages.preview.string()
+    assert "Private Work" not in pages.preview.string()
+    assert pages.buttons["export_pdf"].isEnabled()
+
+
+@pytest.mark.parametrize(
+    ("gate", "outcome", "state", "verdict"),
+    [
+        (True, "resolved", "passed", "Selected checks passed"),
+        (True, "timeout", "partly available", "Needs attention"),
+        (True, None, "incomplete", "Incomplete"),
+        (False, "timeout", "failed", "Needs attention"),
+        (None, "lookup unavailable", "incomplete", "Incomplete"),
+    ],
+)
+def test_setup_profile_and_archive_use_same_dns_verdict(owner, gate, outcome, state, verdict):
+    pages = configure(owner, "Work=dns")
+    details = {"control.test": "timeout" if gate is False else "resolved"}
+    if outcome:
+        details["private.work"] = outcome
+    result = {"external_reachable": True, "dns_ok": gate, "dns_details": details}
+    owner.state_machine.last_probe = dict(owner.setup_probe())
+    owner.setup_probe = lambda: result
+    owner.profile_probe = lambda _: result
+    click(owner, "setup_check")
+    assert f"dns {state}" in pages.setup.stringValue().lower()
+    click(owner, "test_profile_0")
+    _, stamp, text = owner.reliability.activity.retest
+    assert f"DNS passed → {state}" in text and f"Work · {verdict}" in text
+    saved = _saved_test(owner, f"work dns {state}", stamp)
+    assert f"DNS · passed → {state}" in saved["history"]
+    assert f"DNS · passed to {state}" in saved["preview"]
+    assert "private.work" not in saved["preview"]
+
+
+@pytest.mark.parametrize("vpn", [True, None])
+def test_vpn_only_profile_is_preserved_without_contacting_a_service(owner, monkeypatch, vpn):
+    configure(owner, "Tunnel=vpn")
+    owner.profile_probe = lambda *_: pytest.fail("path checks not selected")
+    monkeypatch.setattr(
+        "netdnsmonitor.performance_probe.local_context", lambda: {"vpn_connected": vpn}
+    )
+    activity = owner.reliability.activity
+    activity.service_monitor = SimpleNamespace(sample=lambda *_a, **_kw: pytest.fail("no service"))
+    click(owner, "test_profile_0")
+    _, stamp, text = activity.retest
+    verdict = "Selected checks passed" if vpn else "Incomplete"
+    result = _saved_test(owner, f"tunnel {verdict} vpn", stamp)
+    assert f"Tunnel · {verdict}" in text and f"Tunnel · {verdict}" in result["history"]
+    assert (
+        "VPN · connection detected" in result["preview"]
+        if vpn
+        else "VPN unmeasured" in result["preview"]
+    )
+    assert "Tunnel" not in result["preview"]
+    assert all(event.sample_kind == "diagnostic" for event in activity.timeline.recent)
+
+
+def test_profile_retest_error_is_saved_without_exception_details(owner):
+    configure(owner, "Private Work=internet")
+
+    def fail(_):
+        raise RuntimeError("secret.error")
+
+    owner.profile_probe = fail
+    click(owner, "test_profile_0")
+    activity = owner.reliability.activity
+    _, stamp, _ = activity.retest
+    saved = _saved_test(owner, "Private Work unavailable", stamp)
+    assert "Profile test · Test unavailable" in saved["preview"]
+    assert b"secret.error" not in activity.log.path.read_bytes()
+    assert "secret.error" not in saved["preview"]
+
+
+def test_profile_only_submits_skips_during_pending_probe_restart(owner):
+    configure(owner, "Work=dns+internet")
+    owner.reliability.probe_restart = True
+    owner.profile_probe = lambda *_: pytest.fail("old settings")
+    click(owner, "test_profile_0")
+    _, stamp, _ = owner.reliability.activity.retest
+    saved = _saved_test(owner, "work incomplete skipped restart", stamp)
+    assert "DNS skipped · restart" in saved["preview"]
+    assert "Internet skipped · restart" in saved["preview"]
+
+
+def test_profile_diagnostic_combines_search_terms_only_within_one_service(owner, monkeypatch):
+    configure(owner, "Calls=teams+zoom")
+    monkeypatch.setattr("netdnsmonitor.performance_probe.local_context", lambda: {})
+
+    def check(target, timeout):
+        return dict(
+            ok=False, stage="TLS" if target.label == "Teams" else "TCP", description="Error"
+        )
+
+    activity = owner.reliability.activity
+    activity.service_monitor = ServiceMonitor(check=check)
+    click(owner, "test_profile_0")
+    _, stamp, _ = activity.retest
+    saved = _saved_test(owner, "calls needs attention teams tls", stamp)
+    assert "Calls · Needs attention" in saved["history"] and "TLS failed" in saved["preview"]
+    assert "Calls" not in saved["preview"] and "Teams" not in saved["preview"]
+    assert not _saved_test(owner, "calls zoom tls", stamp)["captures"]
+    assert not activity.timeline.streaks

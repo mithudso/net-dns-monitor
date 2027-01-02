@@ -6,19 +6,15 @@ import re
 from sqlite3 import Connection
 
 from netdnsmonitor import incident_timeline as timeline
+from netdnsmonitor.manual_checks import (
+    DNS_OUTCOMES,
+    DNS_STATES,
+    anchor_domains,
+    dns_outcome,
+    dns_status,
+)
 from netdnsmonitor.observations import DAY, number
 
-_DNS = frozenset(
-    {
-        "resolved",
-        "timeout",
-        "temporary failure",
-        "name unavailable",
-        "lookup failed",
-        "lookup unavailable",
-        "not checked",
-    }
-)
 _STATES = {"passed", "failed", "unknown"}
 _CHANGES = {
     "VPN connection observed",
@@ -35,11 +31,6 @@ _CHANGES = {
 _FREEZE = re.compile(r"Working again · ([0-9]{1,7}) s reported")
 
 
-def dns_outcome(details: dict, name: str) -> str:
-    result = details.get(name)
-    return result if result in _DNS else "not checked"
-
-
 def dns_comparisons(
     before: dict, after: dict, config: dict | None = None, *, private: bool = False
 ) -> list[str]:
@@ -48,13 +39,7 @@ def dns_comparisons(
     current = after.get("dns_details") or {}
     cfg = config or {}
     controls = {cfg.get("control_domain"), *cfg.get("dns_controls", ())}
-    names = list(
-        dict.fromkeys(
-            [*cfg.get("domains", ()), cfg.get("control_domain"), *cfg.get("dns_controls", ())]
-        )
-    )
-    if not config:
-        names = list(current)
+    names = anchor_domains(cfg) if config is not None else list(current)
     if not (prior or current):
         return []
 
@@ -75,11 +60,14 @@ def diagnostic_lines(
 ) -> list[str]:
     """Make structured, pseudonymous before/after observations for local replay."""
 
-    def state(value):
+    def state(probe, key):
+        if key == "dns_ok":
+            return dns_status(probe, config)
+        value = probe.get(key)
         return "passed" if value is True else "failed" if value is False else "unknown"
 
     lines = [
-        f"{label} · {state(before.get(key))} → {state(after.get(key))}"
+        f"{label} · {state(before, key)} → {state(after, key)}"
         for label, key in (("Internet", "external_reachable"), ("DNS", "dns_ok"))
         if label.lower() in dependencies
     ]
@@ -95,11 +83,48 @@ def _safe_test(line: str) -> bool:
     before, sep, after = outcomes.partition(" → ")
     if not sep:
         return False
-    if label in {"Internet", "DNS"}:
+    if label == "Internet":
         return before in _STATES and after in _STATES
+    if label == "DNS":
+        return before in DNS_STATES and after in DNS_STATES
     if re.fullmatch(r"(?:Control|Name) [1-9][0-9]{0,4}", label):
-        return before in _DNS and after in _DNS
+        return before in DNS_OUTCOMES and after in DNS_OUTCOMES
     return False
+
+
+def profile_title(db: Connection, at: float, network: str | None, names: dict) -> str:
+    row = db.execute(
+        """SELECT service,result FROM timeline WHERE at=? AND network IS ?
+           AND name='Profile test' LIMIT 1""",
+        (at, network),
+    ).fetchone()
+    return (
+        timeline.Event(at, network, "Profile test", row[1], row[0]).profile_line(names)
+        if row
+        else ""
+    )
+
+
+def diagnostic_match(
+    db: Connection, at: float, network: str | None, names: dict, terms: set[str]
+) -> bool:
+    """The profile and verdict qualify each row. Service and stage must share one row."""
+    events = [
+        timeline.Event(at, network, name, result, token)
+        for name, token, result in db.execute(
+            """SELECT name,service,result FROM timeline WHERE at=? AND network IS ?
+               AND name IN ('Test again','Profile test','Profile check')""",
+            (at, network),
+        )
+    ]
+    title = next((e.profile_line(names) for e in events if e.name == "Profile test"), "")
+    missing = {term for term in terms if term not in title.casefold()}
+    if not missing:
+        return True
+    return any(
+        all(term in line.casefold() for term in missing)
+        for _, line in context_lines(events, at, "", names)
+    )
 
 
 def link_state(profile, metrics: dict) -> dict:
@@ -212,7 +237,7 @@ def context_events(
         for row in db.execute(
             """SELECT at, network, name, result, service, incident_at, sample_kind FROM timeline
                WHERE network IS ? AND at BETWEEN ? AND ?
-               AND (name IN ('Network change','Test again','Symptom') OR
+               AND (name IN ('Network change','Test again','Profile test','Profile check','Symptom') OR
                     (name='Capture' AND result='Stall marked'))
                ORDER BY at, rowid LIMIT 2048""",
             (network, start, min(now, end)),
@@ -225,7 +250,8 @@ def context_events(
             if e.network == network
             and start <= e.at <= now
             and (
-                e.name in {"Network change", "Test again", "Symptom"}
+                e.name
+                in {"Network change", "Test again", "Profile test", "Profile check", "Symptom"}
                 or (e.name == "Capture" and e.result == "Stall marked")
             )
         )
@@ -237,13 +263,18 @@ def context_lines(
 ) -> list[tuple[float, str]]:
     """Only fixed-vocabulary evidence may cross the preview and PDF boundary."""
     lines = []
-    for event in events:
+    for event in timeline.diagnostic_dns(events):
         at, name, result = event.at, event.name, event.result
         if not isinstance(result, str):
             continue
         if name == "Network change" and result in _CHANGES:
             offset = f" · {marker - at:.0f} s before" if at < marker else ""
             lines.append((at, f"{result}{offset}"))
+        elif name in {"Profile test", "Profile check"}:
+            if service and name == "Profile check" and event.service and event.service != service:
+                continue
+            if text := event.profile_line(names):
+                lines.append((at, text))
         elif name == "Test again" and event.service:
             if service and event.service != service:
                 continue

@@ -53,6 +53,11 @@ result appears as *not checked*. Retests use configured names only. Select
 **Diagnostic retest** in History to see the numbered comparison. The numbers
 identify positions in that test, which can change when you edit Settings.
 The preview and PDF both use “to” between the earlier and later results.
+A successful overall lookup with a failed name appears as partial DNS.
+Missing observations remain incomplete or unknown. When a saved test from
+an older release contains conflicting results, History uses the surviving
+numbered outcomes to correct the summary. A partial result resets the
+two-pass count for repair follow-up.
 
 **What's wrong?** displays a likely cause with confidence. **Show reasoning**
 lists supporting evidence and limits. **What should I do?** gives a next
@@ -98,7 +103,10 @@ For direct builds, trust the current network and enable discovery in Settings.
 Changes to its DNS or gateway suspend this permission pending review. Allow Local
 Network access if you want to compare Macs. The map counts peers heard
 within the displayed interval. A silent peer could be asleep, disconnected
-or blocked by policy. The map summarizes the configured checks without scanning the LAN.
+or blocked by policy. When an address check fails, the current diagnosis,
+recap and replay distinguish nearby Macs with access, Macs reporting
+no access and mixed results. If nearby Macs disagree, compare the paths
+and VPNs before assigning a cause. The map summarizes the configured checks without scanning the LAN.
 
 For signed messages, use **Credentials → Set shared peer key…** on each
 trusted Mac with the same randomly generated secret of at least 32 characters.
@@ -196,7 +204,9 @@ with `recovery_notifications`.
 ## Review and share an incident
 
 Select **Day**, **Week** or **Month** for the last 24 hours, 7 days or
-30 days. Enter search terms and press Return or **Refresh**. **Clear search**
+30 days. Search dates use the Mac's local day across episodes, manual
+actions and replays. The period export identifies its UTC timestamps.
+Enter search terms and press Return or **Refresh**. **Clear search**
 keeps the selected period and resets the reviewed preview. Review the
 readings before detection, steps, rechecks, peer observations and recovery
 when present. A possible report matched by time is only a lead. Episode spans combine overlaps and omit ping-only events. Spans can include
@@ -225,6 +235,27 @@ the same controls when available. A time you report is a symptom duration.
 Only scheduled observations can establish downtime or confirm recovery.
 A new mark during an existing capture keeps its original sampling deadline.
 Sleep or a change of network leaves the end unconfirmed.
+
+After the ending is saved, Overview shows a short diagnosis for five
+minutes. Choose **View this freeze** from the menu or Overview to review
+that recording. A new freeze clears the shortcut to the previous one.
+Find earlier reports in **History**. The comparison shows available latency,
+loss, DNS timing, Wi-Fi signal and scheduled application checks in three
+periods. **Before** covers up to five minutes. **During** covers the time
+you reported. **After** uses up to the next minute of ordinary readings.
+Refresh the report after a minute to see later results. Missing readings
+remain unknown. The heartbeat buffer can run out during a long freeze.
+A late success cannot fill a gap in the reported interval.
+
+### Identify an affected app
+
+In a freeze replay, use **Affected app** to choose or type a short app
+name. Choose **Save app**. Clear the field and save to remove the label.
+The app never scans running processes. A label describes what you were
+using and cannot establish which service caused the problem.
+Search for “Teams freeze” to find matching reports. App labels stay out
+of the reviewed text and PDF. The current **Weekly** view recalculates
+counts from retained labels, including any corrections.
 
 The marker links five minutes of available history to the next minute of
 observations. If the freeze lasts longer, the replay follows scheduled
@@ -404,6 +435,13 @@ The result explains skips such as a missing VPN, a disabled endpoint or
 probe settings waiting for a restart. The test leaves alerts, scheduled
 statistics and recovery decisions unchanged.
 
+Search History by profile name or “profile test” to find a diagnostic
+after relaunch. A complete test, an error and a test that skipped every
+dependency all retain a verdict. The archive includes the reasons checks
+were skipped. Editing or removing a profile can leave the generic
+**Profile test** label on older records. The export uses numbered
+endpoints and omits the local name.
+
 When the connection passes but a service fails or stays unusually slow,
 the menu bar shows an app issue count. Check Overview for the specific
 endpoints and any simultaneous passes.
@@ -450,9 +488,14 @@ snapshot of each calendar week replaces the earlier one. Turn off weekly
 reports in Settings to stop creating them. There is no automatic delivery.
 
 **Application reliability** ranks services by incidents, then failed checks.
-Each incident requires two linked scheduled failures in the same seven-day
-period. Median recovery measures time from the first failure to a scheduled
-pass. Uncertain and missing recoveries stay separate. Compare the number of
+Each incident counts once in the period containing the second linked
+scheduled failure, even when the first occurred in the prior period.
+A later scheduled pass for a continuing incident is listed separately.
+Median recovery measures time from first failure to scheduled pass.
+Use **Weekly → Review incident** to open the original evidence for a
+confirmed incident in the current two-week comparison. The selector
+honors the network filter and pages through 100 entries at a time.
+Weekly summaries still cover all networks. Uncertain and missing recoveries stay separate. Compare the number of
 checks before comparing failure counts. A missing reading cannot confirm
 availability. Reported freezes have their own count and median duration.
 Changes observed on the same network within five minutes before an incident

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
 
+from netdnsmonitor.manual_checks import dns_status
 from netdnsmonitor.peers import MAX_PEERS
 
 DAY = 86400
@@ -79,9 +80,9 @@ def reading(
     external, dns = probe.get("external_reachable"), probe.get("dns_ok")
     status = "unknown"
     if external is True and dns is True:
-        status = (
-            "ping" if ping.get("down") else "degraded" if probe.get("dns_notice") else "healthy"
-        )
+        status = "ping" if ping.get("down") else "healthy"
+        if dns_status(probe) != "passed":
+            status = "degraded"
     elif confirmed and external is False:
         status = "network"
     elif confirmed and dns is False and external is True:

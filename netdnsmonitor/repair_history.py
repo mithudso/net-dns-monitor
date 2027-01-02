@@ -34,7 +34,7 @@ def _outcome(rows, index):
             or (row.get("event") or "").startswith("Repair")
         ):
             return "incomplete"
-        passed = passed + 1 if row["status"] in {"healthy", "degraded", "ping"} else 0
+        passed = passed + 1 if row["status"] in {"healthy", "ping"} else 0
         if passed >= 2:
             return "recovered"
         if row["at"] - start["at"] >= 300 - min(row["cadence"], 30) / 2:
@@ -77,6 +77,6 @@ def repair_summary(groups, scope):
         "Repair follow-up · last 30 days\n"
         + lines
         + "\nRecovery requires two consecutive passing address and DNS checks within five "
-        "minutes. Gaps, another repair or a network change can leave the result incomplete. "
+        "minutes. Partial DNS resets the count. Gaps, another repair or a network change can leave the result incomplete. "
         "These observations cannot establish what caused recovery."
     )

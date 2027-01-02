@@ -797,6 +797,14 @@ Compares individual DNS results, describes changes to the active link and valida
 
 Covered by `tests/test_incident_evidence.py`.
 
+### `netdnsmonitor/freeze_evidence.py`
+
+Compares measured symptoms before, during and after a reported freeze and summarizes the evidence and next step. Covered by `tests/test_freeze_evidence.py`.
+
+### `netdnsmonitor/freeze_tags.py`
+
+Stores voluntary local application labels, revalidates the originating symptom and summarizes recurring reports without copying names to saved weekly snapshots. Covered by `tests/test_freeze_review.py`.
+
 ### `netdnsmonitor/freeze_shortcut.py`
 
 Registers and releases the freeze shortcut. The menu remains available on a registration conflict.

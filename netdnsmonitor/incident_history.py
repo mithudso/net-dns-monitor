@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,14 +30,33 @@ def _time(value) -> datetime | None:
         try:
             parsed = datetime.fromisoformat(value)
             if parsed.tzinfo:
+                # A corrupt boundary timestamp may not have a representable
+                # local day. Skip that record without losing other results.
+                parsed.astimezone()
                 return parsed.astimezone(UTC)
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError, OSError):
             pass
     return None
 
 
 def _stamp(value: datetime) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _local_stamp(value: datetime) -> str:
+    return value.astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+
+
+def _matches(terms: list[str], at: datetime, text: str) -> bool:
+    # A linked report's filename can contain a UTC date. Match explicit
+    # dates against the local opening day just as the replay picker does.
+    local = at.astimezone()
+    day = local.strftime("%Y-%m-%d")
+    folded = f"{local:%b %d} {text}".casefold()
+    return all(
+        term == day if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", term) else term in folded
+        for term in terms
+    )
 
 
 def _duration(elapsed: timedelta) -> str:
@@ -72,10 +92,10 @@ def _local(value) -> str:
     return " ".join(value.split())[:500] if isinstance(value, str) else ""
 
 
-def _event(event) -> str:
+def _event(event, *, include_time: bool = True) -> str:
     parts = (_local(event.get(field)) for field in ("detail", "reason", "result"))
-    moment = _time(event.get("at"))
-    prefix = f"{moment:%H:%M:%S} UTC · " if moment else ""
+    moment = _time(event.get("at")) if include_time else None
+    prefix = f"{_local_stamp(moment)} · " if moment else ""
     return prefix + " · ".join(part for part in parts if part)
 
 
@@ -174,18 +194,21 @@ def _describe(record, reports, started, ended, now):
             }[kind]
             local.append(label + " · " + _event(event))
     label = layer or detector
-    if ended and record.get("recovery_unconfirmed") is True:
-        recovery = f"Network changed {_stamp(ended)} · Recovery unconfirmed"
-    else:
-        recovery = f"Recovered {_stamp(ended)}" if ended else "Ongoing"
-    facts = [
-        f"{_stamp(started)} · {label} · {_duration((ended or now) - started)}",
-        f"{recovery} · {steps} actions · {peers} peer observations",
-    ]
-    if measurements:
-        facts.append("Before detection · " + measurements)
-    shareable = "\n".join(facts)
-    return label, "\n".join([shareable, *filter(None, local)]), shareable
+
+    def facts(stamp):
+        if ended and record.get("recovery_unconfirmed") is True:
+            recovery = f"Network changed {stamp(ended)} · Recovery unconfirmed"
+        else:
+            recovery = f"Recovered {stamp(ended)}" if ended else "Ongoing"
+        lines = [
+            f"{stamp(started)} · {label} · {_duration((ended or now) - started)}",
+            f"{recovery} · {steps} actions · {peers} peer observations",
+        ]
+        if measurements:
+            lines.append("Before detection · " + measurements)
+        return "\n".join(lines)
+
+    return label, "\n".join([facts(_local_stamp), *filter(None, local)]), facts(_stamp)
 
 
 def _downtime(intervals):
@@ -221,8 +244,8 @@ def _standalone_actions(journal, since, now, terms, rows):
                         continue
                     at = _time(event.get("at"))
                     if at and since <= at <= now:
-                        text = f"{_stamp(at)} · Manual action\n{_event(event)}"
-                        if all(term in text.casefold() for term in terms):
+                        text = f"{_local_stamp(at)} · Manual action\n{_event(event, include_time=False)}"
+                        if _matches(terms, at, text):
                             rows.append((at, text))
         except OSError:
             skipped += 1
@@ -290,8 +313,7 @@ def summarize(
         if ended and ended < since:
             continue
         label, local, safe = _describe(record, reports, started, ended, now)
-        folded = local.casefold()
-        if not all(term in folded for term in terms):
+        if not _matches(terms, started, local):
             continue
         counts[label] += 1
         recovered += int(ended is not None and record.get("recovery_unconfirmed") is not True)

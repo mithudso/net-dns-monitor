@@ -4,10 +4,44 @@ from __future__ import annotations
 
 from datetime import datetime
 from statistics import median
+from typing import NamedTuple
 
-from netdnsmonitor.observations import INTERRUPTED, OBSERVED, continuous, number
+from netdnsmonitor.observations import INTERRUPTED, OBSERVED, continuous, number, peer_count
 
 _LATEST = object()
+
+
+class PeerComparison(NamedTuple):
+    counts: str
+    hint: str
+    step: str
+    reachable: int
+
+
+def peer_comparison(checks: list[dict]) -> PeerComparison | None:
+    """Use only peer responses at failed address checks, never silence or other polls."""
+    failures = [row for row in checks if row["status"] == "network"]
+    if not failures:
+        return None
+    reachable = max(peer_count(r.get("peers")) or 0 for r in failures)
+    failed = max(peer_count(r.get("peers_failed")) or 0 for r in failures)
+    if not reachable and not failed:
+        return None
+    parts = []
+    for count, outcome in ((reachable, "access"), (failed, "no access")):
+        if count:
+            noun = "Mac" if count == 1 else "Macs"
+            parts.append(f"{count} nearby {noun} reported {outcome}")
+    if reachable and failed:
+        hint = "Mixed reports of external access"
+        step = "Nearby reports varied. Compare this Mac's routes and VPN with the shared router."
+    elif reachable:
+        hint = "Possible local route or link problem reaching external addresses"
+        step = "Check this Mac's Wi-Fi, VPN and routes first."
+    else:
+        hint = "Possible shared loss of external access"
+        step = "A shared problem is possible. Check the router and modem before contacting the provider."
+    return PeerComparison(" · ".join(parts), hint, step, reachable)
 
 
 def boundaries(rows: list[dict]) -> list[float]:
@@ -111,12 +145,15 @@ def recap(
         if r["status"] == "dns":
             title = f"DNS failed at {when} while the address check passed."
             action = "Compare the resolver and VPN on another device."
+        elif peers := peer_comparison([r]):
+            title = f"{peers.hint} at {when}."
+            action = peers.step
+            evidence.append(peers.counts)
+            if r.get("lan") == 0:
+                evidence.append("Local target also failed")
         elif r.get("lan") == 0:
             title = f"Local and external checks failed at {when}."
             action = "Check this Mac’s link and router before contacting your provider."
-        elif r.get("peers"):
-            title = f"At {when} this Mac lost reachability while a nearby Mac reported access."
-            action = "Compare this Mac’s VPN, link and routes."
         else:
             title = f"Internet reachability failed at {when}."
             action = "Compare a second device and router. The provider is unconfirmed."
@@ -138,7 +175,7 @@ def recap(
         title = "Additional checks recorded. These do not confirm an outage."
         action = "Open History to inspect the sequence."
     elif any(r["status"] == "degraded" for r in checks):
-        title = "Some names failed while other DNS checks passed."
+        title = "DNS passed overall, but individual results failed or were incomplete."
         action = "Compare the affected names with another resolver."
     elif notice or "failed" in service.lower():
         title = "The wider connection responded. A specific check needs attention."
@@ -159,7 +196,9 @@ def recap(
         if row.get("network") != network:
             continue
         if row["status"] == "degraded" and (i == 0 or window[i - 1]["status"] != "degraded"):
-            events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Individual names failed")
+            events.append(
+                f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Partial or incomplete DNS checks"
+            )
         if i and recovered(window[i - 1], row):
             events.append(f"{datetime.fromtimestamp(row['at']):%H:%M:%S} · Checks passed again")
     confidence = "Cause unconfirmed"
@@ -188,7 +227,8 @@ def recap(
 def compare(rows):
     for idx in range(len(rows) - 1, -1, -1):
         event = rows[idx]
-        if not event.get("event", "").startswith("Repair"):
+        event_label = event.get("event")
+        if not isinstance(event_label, str) or not event_label.startswith("Repair"):
             continue
 
         def window(items, event=event):
@@ -207,7 +247,7 @@ def compare(rows):
 
         before = window(reversed(rows[:idx]))[::-1]
         after = window(rows[idx + 1 :])
-        answer = [datetime.fromtimestamp(event["at"]).strftime("%H:%M:%S") + " · " + event["event"]]
+        answer = [datetime.fromtimestamp(event["at"]).strftime("%H:%M:%S") + " · " + event_label]
         if not before or not after:
             return answer[0] + " · Need measured checks on both sides within five minutes."
         answer.append(f"Before → after · {before[-1]['status']} → {after[-1]['status']}")

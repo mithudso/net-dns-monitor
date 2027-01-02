@@ -6,6 +6,7 @@ import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from math import nextafter
+from sqlite3 import Connection
 from statistics import median
 
 from netdnsmonitor import incident_evidence as evidence
@@ -25,6 +26,10 @@ class Service:
     unknown: int = 0
     unidentified: int = 0
     incidents: int = 0
+    crossed: int = 0
+    continued: int = 0
+    later_passes: list[float] = field(default_factory=list)
+    later_uncertain: int = 0
     stages: Counter = field(default_factory=Counter)
     recoveries: list[float] = field(default_factory=list)
     uncertain: int = 0
@@ -37,6 +42,16 @@ class Service:
             text += f" · {self.unknown} inconclusive"
         if self.unidentified:
             text += f" · {self.unidentified} on unidentified networks"
+        if self.crossed:
+            text += f" · {self.crossed} confirmed after starting in the prior period"
+        if self.continued:
+            text += f"\n  Continued from earlier · {_count(self.continued, 'incident')}"
+            for seconds in self.later_passes:
+                text += f" · scheduled pass after {seconds:g} s"
+            if self.later_uncertain:
+                text += " · scheduled pass after HTTP replies, recovery time uncertain"
+            if self.continued > len(self.later_passes) + self.later_uncertain:
+                text += " · recovery unconfirmed"
         return text
 
     def duration(self):
@@ -49,7 +64,7 @@ class Service:
             parts.append(f"{self.uncertain} uncertain after HTTP replies")
         missing = self.incidents - len(self.recoveries) - self.uncertain
         if missing:
-            parts.append(f"{missing} without a confirmed recovery")
+            parts.append(f"{missing} without a confirmed recovery by period end")
         return " · ".join(parts)
 
 
@@ -80,14 +95,20 @@ class Week:
         return text
 
 
-def _period(db, start, end):
+def _period(db: Connection, start: float, end: float, links: set[replay.WeeklyMarker]) -> Week:
     week = Week()
-    for token, result, unidentified, count in db.execute(
-        """SELECT service, result, network IS NULL OR network='', count(*) FROM timeline
+    earliest = start
+    for token, result, unidentified, count, opening in db.execute(
+        """SELECT service, result, network IS NULL OR network='', count(*), min(incident_at)
+           FROM timeline
            WHERE at BETWEEN ? AND ? AND name='Service' AND sample_kind='regular' AND service<>''
            GROUP BY service, result, network IS NULL OR network=''""",
         (start, end),
     ):
+        # A later scheduled pass may point to a previously confirmed incident.
+        # Look back only as far as needed and revalidate the whole sequence.
+        if isinstance(opening, (int, float)) and end - 30 * DAY <= opening < earliest:
+            earliest = opening
         stats = week.apps[token]
         stats.checks += count
         if unidentified:
@@ -97,17 +118,33 @@ def _period(db, start, end):
         elif result != "Passed":
             stats.unknown += count
 
-    for incident in replay._service_choices(db, start, end, None):
-        first = last = None
+    for incident in replay._service_choices(db, earliest, end, None):
+        readings = replay._service_sequence(db, incident, end)
+        first = next(readings, None)
+        second = next(readings, None)
+        if not first or not second:
+            continue
+        last = second
         uncertain = False
-        for event in replay._service_sequence(db, incident, end):
-            first = first or event
+        for event in readings:
             last = event
             uncertain |= timeline.intermediate_reply(event.result)
-        if not first or first is last:
+        if last.at < start:
             continue
+        links.add(replay.WeeklyMarker(first.at, first.service, first.network, second.at))
         stats = week.apps[incident.service]
+        if second.at < start:
+            # Never count this as a new failure, or backdate the recovery to
+            # a report that ended before this scheduled reading arrived.
+            stats.continued += 1
+            if last.result == "Passed":
+                if uncertain:
+                    stats.later_uncertain += 1
+                else:
+                    stats.later_passes.append(round(last.at - first.at))
+            continue
         stats.incidents += 1
+        stats.crossed += first.at < start
         stats.stages[first.result.split(" ", 1)[0]] += 1
         if last.result == "Passed":
             if uncertain:
@@ -142,15 +179,18 @@ def _period(db, start, end):
     return week
 
 
-def report(log, now, aliases):
-    """Compare disjoint windows by opening time. Never backfill a prior week's recovery."""
+def report(log, now, aliases, *, links: list[replay.WeeklyMarker] | None = None) -> str:
+    """Count confirmations once and keep exact replay links out of saved text."""
     cutoff = now - 7 * DAY
+    markers: set[replay.WeeklyMarker] = set()
     with log._db() as db:
         timeline.ensure_timeline(db)
         replay._schema(db)
         db.execute("BEGIN")
-        current = _period(db, cutoff, now)
-        prior = _period(db, cutoff - 7 * DAY, nextafter(cutoff, -float("inf")))
+        current = _period(db, cutoff, now, markers)
+        prior = _period(db, cutoff - 7 * DAY, nextafter(cutoff, -float("inf")), markers)
+    if links is not None:
+        links.extend(sorted(markers, key=lambda m: (m.confirmed_at, m.service), reverse=True))
     lines = ["Application reliability · last 7 days vs previous 7 days"]
     names = dict(aliases)
     for token in sorted((current.apps.keys() | prior.apps.keys()) - names.keys()):
@@ -185,7 +225,7 @@ def report(log, now, aliases):
                 "For recurring failures, search History for the app and first failure stage to compare incidents."
             )
         lines.append(
-            "Incidents need two linked failures on one identified network in the same period. "
+            "An incident counts when the second linked check fails on the same identified network. "
             "Times run from first failure to scheduled pass. Gaps, manual tests and freezes cannot establish downtime."
         )
     return "\n".join(lines)

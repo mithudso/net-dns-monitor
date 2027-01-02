@@ -4,16 +4,21 @@ macOS menu bar app that monitors network + DNS connectivity, auto-diagnoses
 with an offline troubleshooting ladder and saves an incident report for IT.
 Optional Claude diagnosis can help when the ladder leaves a problem unresolved.
 
-**Version 1.7** follows a freeze through **Working again**. Extra tests
-run for one minute. If the problem lasts longer, History includes scheduled
-checks through the end you report and shows gaps in the evidence.
+**Version 1.8** shows a diagnosis when you choose **Working again**.
+Choose **View this freeze** to compare the five minutes before the freeze,
+the interval you reported and the following minute. Only scheduled checks
+can establish downtime. Extra probes still stop after one minute.
+
+To track repeated symptoms, choose or type the affected app in the freeze
+report and select **Save app**. Search History for “Zoom freeze” or open
+**Weekly** to compare counts. These optional labels stay on your Mac.
 
 Create a group under **Settings → Application monitoring → Monitoring
 profiles**. In **Overview**, choose **Test Work** or another saved profile
 for a read-only check of its enabled dependencies. **Check setup** flags
 individual DNS problems even when the general DNS test passes.
 
-In **History**, search for an app, failure stage, network, local date,
+In **History**, search for a profile, app, failure stage, network, local date,
 freeze or retest. When several services fail together, one notification
 opens their incidents. **Apps** explains whether alerts can run on the
 current connection. **Weekly** ranks recurring incidents, compares time
